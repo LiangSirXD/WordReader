@@ -1,0 +1,530 @@
+[
+  {
+    "id": "vow-short-i",
+    "ipa": "/ɪ/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-short-i.mp3",
+    "examples": [
+      "sit",
+      "big",
+      "ship"
+    ]
+  },
+  {
+    "id": "vow-short-e",
+    "ipa": "/e/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-short-e.mp3",
+    "examples": [
+      "bed",
+      "ten",
+      "pen"
+    ]
+  },
+  {
+    "id": "vow-short-ae",
+    "ipa": "/æ/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-short-ae.mp3",
+    "examples": [
+      "cat",
+      "bad",
+      "hand"
+    ]
+  },
+  {
+    "id": "vow-short-ah",
+    "ipa": "/ʌ/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-short-ah.mp3",
+    "examples": [
+      "cup",
+      "bus",
+      "love"
+    ]
+  },
+  {
+    "id": "vow-short-o",
+    "ipa": "/ɒ/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-short-o.mp3",
+    "examples": [
+      "hot",
+      "dog",
+      "box"
+    ]
+  },
+  {
+    "id": "vow-short-u",
+    "ipa": "/ʊ/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-short-u.mp3",
+    "examples": [
+      "book",
+      "good",
+      "put"
+    ]
+  },
+  {
+    "id": "vow-schwa",
+    "ipa": "/ə/",
+    "cat": "短元音",
+    "file": "audio/ipa/vow-schwa.mp3",
+    "examples": [
+      "about",
+      "teacher",
+      "sofa"
+    ]
+  },
+  {
+    "id": "vow-long-ee",
+    "ipa": "/iː/",
+    "cat": "长元音",
+    "file": "audio/ipa/vow-long-ee.mp3",
+    "examples": [
+      "see",
+      "tea",
+      "green"
+    ]
+  },
+  {
+    "id": "vow-long-aa",
+    "ipa": "/ɑː/",
+    "cat": "长元音",
+    "file": "audio/ipa/vow-long-aa.mp3",
+    "examples": [
+      "car",
+      "park",
+      "father"
+    ]
+  },
+  {
+    "id": "vow-long-aw",
+    "ipa": "/ɔː/",
+    "cat": "长元音",
+    "file": "audio/ipa/vow-long-aw.mp3",
+    "examples": [
+      "door",
+      "four",
+      "talk"
+    ]
+  },
+  {
+    "id": "vow-long-oo",
+    "ipa": "/uː/",
+    "cat": "长元音",
+    "file": "audio/ipa/vow-long-oo.mp3",
+    "examples": [
+      "food",
+      "moon",
+      "blue"
+    ]
+  },
+  {
+    "id": "vow-long-er",
+    "ipa": "/ɜː/",
+    "cat": "长元音",
+    "file": "audio/ipa/vow-long-er.mp3",
+    "examples": [
+      "bird",
+      "girl",
+      "work"
+    ]
+  },
+  {
+    "id": "dip-ei",
+    "ipa": "/eɪ/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-ei.mp3",
+    "examples": [
+      "day",
+      "name",
+      "cake"
+    ]
+  },
+  {
+    "id": "dip-ai",
+    "ipa": "/aɪ/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-ai.mp3",
+    "examples": [
+      "my",
+      "time",
+      "five"
+    ]
+  },
+  {
+    "id": "dip-oy",
+    "ipa": "/ɔɪ/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-oy.mp3",
+    "examples": [
+      "boy",
+      "toy",
+      "coin"
+    ]
+  },
+  {
+    "id": "dip-ow",
+    "ipa": "/aʊ/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-ow.mp3",
+    "examples": [
+      "now",
+      "house",
+      "out"
+    ]
+  },
+  {
+    "id": "dip-oa",
+    "ipa": "/əʊ/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-oa.mp3",
+    "examples": [
+      "go",
+      "home",
+      "nose"
+    ]
+  },
+  {
+    "id": "dip-ear",
+    "ipa": "/ɪə/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-ear.mp3",
+    "examples": [
+      "here",
+      "near",
+      "ear"
+    ]
+  },
+  {
+    "id": "dip-air",
+    "ipa": "/eə/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-air.mp3",
+    "examples": [
+      "air",
+      "care",
+      "hair"
+    ]
+  },
+  {
+    "id": "dip-oor",
+    "ipa": "/ʊə/",
+    "cat": "双元音",
+    "file": "audio/ipa/dip-oor.mp3",
+    "examples": [
+      "tour",
+      "poor",
+      "pure"
+    ]
+  },
+  {
+    "id": "plo-p",
+    "ipa": "/p/",
+    "cat": "爆破音",
+    "file": "audio/ipa/plo-p.mp3",
+    "examples": [
+      "pen",
+      "pig",
+      "cup"
+    ]
+  },
+  {
+    "id": "plo-b",
+    "ipa": "/b/",
+    "cat": "爆破音",
+    "file": "audio/ipa/plo-b.mp3",
+    "examples": [
+      "bag",
+      "bed",
+      "big"
+    ]
+  },
+  {
+    "id": "plo-t",
+    "ipa": "/t/",
+    "cat": "爆破音",
+    "file": "audio/ipa/plo-t.mp3",
+    "examples": [
+      "ten",
+      "cat",
+      "tea"
+    ]
+  },
+  {
+    "id": "plo-d",
+    "ipa": "/d/",
+    "cat": "爆破音",
+    "file": "audio/ipa/plo-d.mp3",
+    "examples": [
+      "dog",
+      "day",
+      "red"
+    ]
+  },
+  {
+    "id": "plo-k",
+    "ipa": "/k/",
+    "cat": "爆破音",
+    "file": "audio/ipa/plo-k.mp3",
+    "examples": [
+      "cat",
+      "key",
+      "book"
+    ]
+  },
+  {
+    "id": "plo-g",
+    "ipa": "/g/",
+    "cat": "爆破音",
+    "file": "audio/ipa/plo-g.mp3",
+    "examples": [
+      "go",
+      "girl",
+      "bag"
+    ]
+  },
+  {
+    "id": "fri-f",
+    "ipa": "/f/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-f.mp3",
+    "examples": [
+      "fish",
+      "five",
+      "off"
+    ]
+  },
+  {
+    "id": "fri-v",
+    "ipa": "/v/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-v.mp3",
+    "examples": [
+      "very",
+      "love",
+      "seven"
+    ]
+  },
+  {
+    "id": "fri-s",
+    "ipa": "/s/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-s.mp3",
+    "examples": [
+      "sun",
+      "see",
+      "bus"
+    ]
+  },
+  {
+    "id": "fri-z",
+    "ipa": "/z/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-z.mp3",
+    "examples": [
+      "zoo",
+      "zero",
+      "easy"
+    ]
+  },
+  {
+    "id": "fri-th-voiceless",
+    "ipa": "/θ/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-th-voiceless.mp3",
+    "examples": [
+      "think",
+      "three",
+      "mouth"
+    ]
+  },
+  {
+    "id": "fri-th-voiced",
+    "ipa": "/ð/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-th-voiced.mp3",
+    "examples": [
+      "this",
+      "that",
+      "mother"
+    ]
+  },
+  {
+    "id": "fri-sh",
+    "ipa": "/ʃ/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-sh.mp3",
+    "examples": [
+      "she",
+      "ship",
+      "fish"
+    ]
+  },
+  {
+    "id": "fri-zh",
+    "ipa": "/ʒ/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-zh.mp3",
+    "examples": [
+      "measure",
+      "vision",
+      "usual"
+    ]
+  },
+  {
+    "id": "fri-h",
+    "ipa": "/h/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-h.mp3",
+    "examples": [
+      "hat",
+      "hand",
+      "home"
+    ]
+  },
+  {
+    "id": "fri-r",
+    "ipa": "/r/",
+    "cat": "摩擦音",
+    "file": "audio/ipa/fri-r.mp3",
+    "examples": [
+      "red",
+      "run",
+      "car"
+    ]
+  },
+  {
+    "id": "aff-ch",
+    "ipa": "/tʃ/",
+    "cat": "破擦音",
+    "file": "audio/ipa/aff-ch.mp3",
+    "examples": [
+      "chair",
+      "cheese",
+      "watch"
+    ]
+  },
+  {
+    "id": "aff-j",
+    "ipa": "/dʒ/",
+    "cat": "破擦音",
+    "file": "audio/ipa/aff-j.mp3",
+    "examples": [
+      "job",
+      "juice",
+      "orange"
+    ]
+  },
+  {
+    "id": "aff-tr",
+    "ipa": "/tr/",
+    "cat": "破擦音",
+    "file": "audio/ipa/aff-tr.mp3",
+    "examples": [
+      "tree",
+      "train",
+      "try"
+    ]
+  },
+  {
+    "id": "aff-dr",
+    "ipa": "/dr/",
+    "cat": "破擦音",
+    "file": "audio/ipa/aff-dr.mp3",
+    "examples": [
+      "dream",
+      "draw",
+      "drive"
+    ]
+  },
+  {
+    "id": "aff-ts",
+    "ipa": "/ts/",
+    "cat": "破擦音",
+    "file": "audio/ipa/aff-ts.mp3",
+    "examples": [
+      "cats",
+      "hats",
+      "sits"
+    ]
+  },
+  {
+    "id": "aff-dz",
+    "ipa": "/dz/",
+    "cat": "破擦音",
+    "file": "audio/ipa/aff-dz.mp3",
+    "examples": [
+      "beds",
+      "hands",
+      "needs"
+    ]
+  },
+  {
+    "id": "nas-m",
+    "ipa": "/m/",
+    "cat": "鼻辅音",
+    "file": "audio/ipa/nas-m.mp3",
+    "examples": [
+      "man",
+      "time",
+      "summer"
+    ]
+  },
+  {
+    "id": "nas-n",
+    "ipa": "/n/",
+    "cat": "鼻辅音",
+    "file": "audio/ipa/nas-n.mp3",
+    "examples": [
+      "no",
+      "name",
+      "sun"
+    ]
+  },
+  {
+    "id": "nas-ng",
+    "ipa": "/ŋ/",
+    "cat": "鼻辅音",
+    "file": "audio/ipa/nas-ng.mp3",
+    "examples": [
+      "sing",
+      "long",
+      "think"
+    ]
+  },
+  {
+    "id": "lat-l",
+    "ipa": "/l/",
+    "cat": "舌边音",
+    "file": "audio/ipa/lat-l.mp3",
+    "examples": [
+      "look",
+      "leg",
+      "ball"
+    ]
+  },
+  {
+    "id": "sem-j",
+    "ipa": "/j/",
+    "cat": "半元音",
+    "file": "audio/ipa/sem-j.mp3",
+    "examples": [
+      "yes",
+      "you",
+      "year"
+    ]
+  },
+  {
+    "id": "sem-w",
+    "ipa": "/w/",
+    "cat": "半元音",
+    "file": "audio/ipa/sem-w.mp3",
+    "examples": [
+      "we",
+      "wet",
+      "water"
+    ]
+  }
+]

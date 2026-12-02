@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>按块两层拼读试听（20 词 · 英式）</title>
+<style>
+  :root{--bg:#f5f6f8;--ink:#111827;--sub:#6b7280;--line:#e5e7eb;--blue:#2563eb;--green:#059669;--amber:#b45309;}
+  html,body{margin:0;padding:0;}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",Arial,sans-serif;
+       background:var(--bg);color:var(--ink);padding:0 12px 40px;-webkit-text-size-adjust:100%;}
+  header{padding:16px 2px 8px;}
+  h1{font-size:19px;margin:0 0 6px;}
+  .tips{font-size:13px;color:var(--sub);line-height:1.6;margin:0 0 14px;}
+  .panel{background:#fff;border-radius:12px;padding:12px 14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+  .panel h2{font-size:14px;margin:0 0 10px;}
+  .ctl{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px;}
+  .ctl label{flex:0 0 92px;color:var(--sub);}
+  .ctl input[type=range]{flex:1;}
+  .ctl .val{flex:0 0 52px;text-align:right;font-variant-numeric:tabular-nums;}
+  .card{background:#fff;border-radius:12px;padding:12px 14px;margin-bottom:10px;box-shadow:0 1px 3px rgba(16,24,40,.06);}
+  .top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+  .word{font-size:22px;font-weight:700;letter-spacing:.5px;}
+  .mean{font-size:13px;color:var(--sub);font-weight:400;margin-left:6px;}
+  .phon{font-size:14px;color:var(--sub);direction:ltr;unicode-bidi:isolate;}
+  .rowline{margin:8px 0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .rowline .lab{font-size:11px;color:#9aa1ad;width:44px;flex:0 0 44px;}
+  .bk{padding:2px 7px;border-radius:8px;font-weight:700;font-size:20px;transition:background .15s,color .15s;}
+  .bk.on{background:var(--blue);color:#fff;}
+  .phgrp{font-size:15px;color:#14428c;font-weight:600;padding:2px 4px;}
+  .dot{color:#cbd2dc;font-weight:400;}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+  button{border:none;border-radius:9px;background:var(--blue);color:#fff;padding:10px 14px;font-size:15px;font-family:inherit;cursor:pointer;}
+  button.g{background:#eef2f7;color:#374151;}
+  button:active{opacity:.8;}
+  .now{margin-top:8px;font-size:13px;color:var(--green);min-height:18px;line-height:1.5;}
+  footer{font-size:12px;color:#9aa1ad;line-height:1.7;margin-top:14px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>按块两层拼读试听（20 词 · 英式）</h1>
+  <p class="tips">
+    流程：① 真人整词 → ② 按块读完音标（块内音素连播，块间停顿稍长）→ ③ 再读一遍整词 → ④ 按块读完字母名（块内字母逐个念，块间停顿稍长）。
+    音标层和字母层分开走、不在同一块里交替；切块和高亮按发音块组织。
+  </p>
+</header>
+
+<div class="panel">
+  <h2>节奏控制</h2>
+  <div class="ctl"><label>语速</label><input type="range" id="rateCtrl" min="0.5" max="1.5" step="0.05" value="0.85" /><span class="val" id="rateVal">0.85</span></div>
+  <div class="ctl"><label>音素间隔</label><input type="range" id="gapPhone" min="60" max="220" step="10" value="100" /><span class="val" id="gapPhoneVal">100</span></div>
+  <div class="ctl"><label>字母间隔</label><input type="range" id="gapLetter" min="80" max="220" step="10" value="130" /><span class="val" id="gapLetterVal">130</span></div>
+  <div class="ctl"><label>块间停顿</label><input type="range" id="gapBlock" min="250" max="800" step="20" value="400" /><span class="val" id="gapBlockVal">400</span></div>
+  <div class="ctl"><label>段间停顿</label><input type="range" id="gapSeg" min="200" max="900" step="20" value="450" /><span class="val" id="gapSegVal">450</span></div>
+</div>
+
+<div id="list"></div>
+
+<footer>
+  说明：音素用本地 48 个音标 mp3，字母名用本地 26 个字母音频，整词优先本地真人录音、失败回退有道英音、再回退机器合成（en-GB）。<br>
+  本页为按块两层式方案试听，与按块交替的旧页面（grapheme-test.html）分开保留，便于比对。
+</footer>
+
+<script>
+/* ============================================================
+   20 词：发音块对齐（英式 RP）
+   blocks: 拼写块 g → 音素序列 ph
+   ============================================================ */
+const GRAPH = [
+  { w:"map",    ipa:"/mæp/",    mean:"地图", blocks:[{g:"m", ph:["m"]},      {g:"a", ph:["æ"]},      {g:"p", ph:["p"]}] },
+  { w:"cup",    ipa:"/kʌp/",    mean:"杯子", blocks:[{g:"c", ph:["k"]},      {g:"u", ph:["ʌ"]},      {g:"p", ph:["p"]}] },
+  { w:"fox",    ipa:"/fɒks/",   mean:"狐狸", blocks:[{g:"f", ph:["f"]},      {g:"o", ph:["ɒ"]},      {g:"x", ph:["k","s"]}] },
+  { w:"red",    ipa:"/red/",    mean:"红色", blocks:[{g:"r", ph:["r"]},      {g:"e", ph:["e"]},      {g:"d", ph:["d"]}] },
+  { w:"sun",    ipa:"/sʌn/",    mean:"太阳", blocks:[{g:"s", ph:["s"]},      {g:"u", ph:["ʌ"]},      {g:"n", ph:["n"]}] },
+  { w:"milk",   ipa:"/mɪlk/",   mean:"牛奶", blocks:[{g:"m", ph:["m"]},      {g:"i", ph:["ɪ"]},      {g:"l", ph:["l"]}, {g:"k", ph:["k"]}] },
+  { w:"hand",   ipa:"/hænd/",   mean:"手",   blocks:[{g:"h", ph:["h"]},      {g:"a", ph:["æ"]},      {g:"n", ph:["n"]}, {g:"d", ph:["d"]}] },
+  { w:"bird",   ipa:"/bɜːd/",  mean:"鸟",   blocks:[{g:"b", ph:["b"]},      {g:"ir", ph:["ɜː"]},    {g:"d", ph:["d"]}] },
+  { w:"car",    ipa:"/kɑː/",    mean:"汽车", blocks:[{g:"c", ph:["k"]},      {g:"ar", ph:["ɑː"]}] },
+  { w:"boat",   ipa:"/bəʊt/",  mean:"小船", blocks:[{g:"b", ph:["b"]},      {g:"oa", ph:["əʊ"]},    {g:"t", ph:["t"]}] },
+  { w:"rain",   ipa:"/reɪn/",   mean:"雨",   blocks:[{g:"r", ph:["r"]},      {g:"ai", ph:["eɪ"]},    {g:"n", ph:["n"]}] },
+  { w:"cow",    ipa:"/kaʊ/",    mean:"奶牛", blocks:[{g:"c", ph:["k"]},      {g:"ow", ph:["aʊ"]}] },
+  { w:"boy",    ipa:"/bɔɪ/",    mean:"男孩", blocks:[{g:"b", ph:["b"]},      {g:"oy", ph:["ɔɪ"]}] },
+  { w:"jump",   ipa:"/dʒʌmp/",  mean:"跳",   blocks:[{g:"j", ph:["dʒ"]},     {g:"u", ph:["ʌ"]},      {g:"m", ph:["m"]}, {g:"p", ph:["p"]}] },
+  { w:"watch",  ipa:"/wɒtʃ/",  mean:"手表", blocks:[{g:"w", ph:["w"]},      {g:"a", ph:["ɒ"]},      {g:"tch", ph:["tʃ"]}] },
+  { w:"mouth",  ipa:"/maʊθ/",  mean:"嘴",   blocks:[{g:"m", ph:["m"]},      {g:"ou", ph:["aʊ"]},    {g:"th", ph:["θ"]}] },
+  { w:"this",   ipa:"/ðɪs/",    mean:"这个", blocks:[{g:"th", ph:["ð"]},     {g:"i", ph:["ɪ"]},      {g:"s", ph:["s"]}] },
+  { w:"school", ipa:"/skuːl/",   mean:"学校", blocks:[{g:"s", ph:["s"]},      {g:"ch", ph:["k"]},     {g:"oo", ph:["uː"]}, {g:"l", ph:["l"]}] },
+  { w:"green",  ipa:"/ɡriːn/",   mean:"绿色", blocks:[{g:"g", ph:["g"]},      {g:"r", ph:["r"]},      {g:"ee", ph:["iː"]}, {g:"n", ph:["n"]}] },
+  { w:"water",  ipa:"/ˈwɔːtə/", mean:"水",   blocks:[{g:"w", ph:["w"]},      {g:"a", ph:["ɔː"]},     {g:"t", ph:["t"]}, {g:"er", ph:["ə"]}] }
+];
+
+/* ---------- 控件 ---------- */
+const $ = id => document.getElementById(id);
+const rateCtrl=$("rateCtrl"), gapPhone=$("gapPhone"), gapLetter=$("gapLetter"), gapBlock=$("gapBlock"), gapSeg=$("gapSeg");
+const bind = (el, val) => { el.oninput = () => $(val).innerText = el.value; };
+bind(rateCtrl,"rateVal"); bind(gapPhone,"gapPhoneVal"); bind(gapLetter,"gapLetterVal"); bind(gapBlock,"gapBlockVal"); bind(gapSeg,"gapSegVal");
+
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- 音素表：IPA 符号 → 本地 mp3 ---------- */
+const PHONE = {};
+fetch("phonics.json", { cache:"no-cache" })
+  .then(r => r.ok ? r.json() : [])
+  .then(arr => arr.forEach(it => { PHONE[it.ipa.replace(/\//g,"")] = it.file; }))
+  .catch(() => {});
+
+/* ---------- 基础播放：全局共享一个 Audio 实例，串行播放 ---------- */
+const aud = new Audio();
+
+function playFile(url, rate, timeoutMs){
+  return new Promise(resolve => {
+    let done=false, timer=null;
+    const r = Math.min(1.5, Math.max(0.5, (+rate)||1));
+    const applyRate = () => { try{ aud.defaultPlaybackRate=r; aud.playbackRate=r; }catch(e){} };
+    const arm = ms => { clearTimeout(timer); timer=setTimeout(() => finish(false), ms); };
+    const finish = ok => {
+      if(done) return; done=true; clearTimeout(timer);
+      try{ aud.pause(); aud.currentTime=0; }catch(e){}
+      aud.onended=null; aud.onerror=null; aud.onplaying=null; aud.onloadedmetadata=null;
+      try{ aud.removeAttribute("src"); aud.load(); }catch(e){}
+      resolve(ok);
+    };
+    try{ aud.preservesPitch=true; aud.webkitPreservesPitch=true; aud.mozPreservesPitch=true; }catch(e){}
+    try{ aud.pause(); }catch(e){}
+    aud.onended=null; aud.onerror=null; aud.onplaying=null; aud.onloadedmetadata=null;
+    applyRate();
+    aud.onended = () => finish(true);
+    aud.onerror = () => finish(false);
+    /* 元数据就绪后，按“真实时长 ÷ 语速”重算兜底超时：慢速播放时长被等比拉长，固定超时会误判失败 */
+    aud.onloadedmetadata = () => {
+      applyRate();
+      if(!done && isFinite(aud.duration) && aud.duration > 0){
+        arm(Math.round(aud.duration / r * 1000) + 600);
+      }
+    };
+    aud.onplaying = applyRate;
+    /* 初始兜底：基准超时随语速放大（慢速多等）；拿到真实时长后再由上面覆盖 */
+    arm(Math.round((timeoutMs||1500) / r));
+    aud.src = url; aud.load(); applyRate();
+    const pr = aud.play();
+    if(pr && pr.catch) pr.catch(() => { if(!done) finish(false); });
+  });
+}
+
+function speak(text, lang, rate, timeoutMs){
+  return new Promise(resolve => {
+    if(!text || !window.speechSynthesis) return resolve();
+    try{
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang || "en-GB";
+      u.rate = Math.min(1.5, Math.max(0.5, rate||1));
+      let done=false;
+      const fin = () => { if(done) return; done=true; resolve(); };
+      u.onend=fin; u.onerror=fin;
+      speechSynthesis.speak(u);
+      setTimeout(fin, timeoutMs||2500);
+    }catch(e){ resolve(); }
+  });
+}
+
+function localWordUrl(w){ return "audio/words/" + w[0].toLowerCase() + "/" + encodeURIComponent(w) + ".mp3"; }
+function letterUrl(L){ return "audio/letters/" + L.toLowerCase() + ".mp3"; }
+
+async function playWord(w, rate){
+  if(await playFile(localWordUrl(w), rate, 1600)) return "local";
+  const youdao = "https://dict.youdao.com/dictvoice?audio=" + encodeURIComponent(w) + "&type=1";
+  if(await playFile(youdao, rate, 3200)) return "online";
+  await speak(w, "en-GB", rate);
+  return "tts";
+}
+async function playLetter(ch, rate){
+  if(await playFile(letterUrl(ch), rate, 2000)) return "local";
+  await speak(ch, "en-GB", rate, 900);
+  return "tts";
+}
+async function playPhone(ph, rate){
+  const f = PHONE[ph];
+  if(f && await playFile(f, rate, 2000)) return "local";
+  await speak(ph, "en-GB", rate, 900);
+  return "tts";
+}
+
+/* ---------- 渲染 ---------- */
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+function render(){
+  $("list").innerHTML = GRAPH.map((it, i) => {
+    const bkRow = it.blocks.map((b,j) => `<span class="bk" id="bk${i}-${j}">${esc(b.g)}</span>`)
+      .join('<span class="dot">·</span>');
+    const phRow = it.blocks.map(b => `<span class="phgrp">${b.ph.map(p=>"/"+p+"/").join(" ")}</span>`)
+      .join('<span class="dot">·</span>');
+    return `
+    <div class="card">
+      <div class="top">
+        <div class="word">${esc(it.w)}<span class="mean">${esc(it.mean)}</span></div>
+        <div class="phon">${esc(it.ipa)}</div>
+      </div>
+      <div class="rowline"><span class="lab">拼写块</span>${bkRow}</div>
+      <div class="rowline"><span class="lab">音素</span>${phRow}</div>
+      <div class="btns">
+        <button data-act="word" data-i="${i}">整词</button>
+        <button class="g" data-act="four" data-i="${i}">整词→音标→整词→字母</button>
+      </div>
+      <div class="now" id="now${i}"></div>
+    </div>`;
+  }).join("");
+}
+
+function hi(i, j){
+  GRAPH[i].blocks.forEach((_, k) => {
+    const el = document.getElementById(`bk${i}-${k}`);
+    if(el) el.classList.toggle("on", k === j);
+  });
+}
+function clearHi(i){ hi(i, -1); }
+
+/* ---------- 主流程：整词 → 音标(按块) → 整词 → 字母(按块) ---------- */
+let gen = 0;
+async function playItem(it, i, st, mode){
+  const my = ++gen;
+  const alive = () => my === gen;
+  const rate = +rateCtrl.value;
+  const pGap = +gapPhone.value, lGap = +gapLetter.value, bGap = +gapBlock.value, sGap = +gapSeg.value;
+
+  /* ① 整词开场 */
+  st.textContent = "① 读整词…";
+  await playWord(it.w, rate);
+  if(!alive()) return;
+  await wait(sGap);
+  if(mode === "word"){ st.textContent = "完成"; return; }
+
+  /* ② 音标层：按块播音素序列，块间停顿 */
+  for(let j=0; j<it.blocks.length; j++){
+    if(!alive()) return;
+    const b = it.blocks[j];
+    hi(i, j);
+    st.textContent = `② 音标 块 ${j+1}/${it.blocks.length}：${b.g} ｜ ${b.ph.map(p=>"/"+p+"/").join(" ")}`;
+    for(const ph of b.ph){
+      if(!alive()) return;
+      const src = await playPhone(ph, rate);
+      st.textContent = `② 音标 块 ${j+1}/${it.blocks.length}：${b.g} ｜ /${ph}/ ${src==="tts"?"〔机器〕":"〔真人〕"}`;
+      await wait(pGap);
+    }
+    clearHi(i);
+    if(j < it.blocks.length-1) await wait(bGap);
+  }
+  if(!alive()) return;
+  await wait(sGap);
+
+  /* ③ 再读一遍整词 */
+  st.textContent = "③ 再读整词…";
+  await playWord(it.w, rate);
+  if(!alive()) return;
+  await wait(sGap);
+
+  /* ④ 字母层：按块念字母名，块间停顿 */
+  for(let j=0; j<it.blocks.length; j++){
+    if(!alive()) return;
+    const b = it.blocks[j];
+    hi(i, j);
+    st.textContent = `④ 字母 块 ${j+1}/${it.blocks.length}：${b.g.toUpperCase().split("").join(" · ")}`;
+    for(const ch of b.g){
+      if(!alive()) return;
+      const src = await playLetter(ch, rate);
+      st.textContent = `④ 字母 块 ${j+1}/${it.blocks.length}：${ch.toUpperCase()} ${src==="tts"?"〔机器〕":"〔真人〕"}`;
+      await wait(lGap);
+    }
+    clearHi(i);
+    if(j < it.blocks.length-1) await wait(bGap);
+  }
+  if(alive()) st.textContent = "完成";
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]");
+  if(!b) return;
+  const i = +b.dataset.i, it = GRAPH[i];
+  const st = $("now" + i);
+  playItem(it, i, st, b.dataset.act);
+});
+
+render();
+</script>
+</body>
+</html>
