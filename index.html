@@ -59,6 +59,20 @@ input[type=checkbox]{width:auto;margin:0;}
 /* ===== 通用卡片 ===== */
 .card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:12px;}
 h3.sec{font-size:14px;color:var(--sub);margin:16px 4px 8px;font-weight:600;}
+/* 区块标题栏 + 显眼的开合按钮 */
+.secbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:16px 4px 8px;}
+.secbar h3.sec{margin:0;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.foldbtn{
+  background:var(--blue);color:#fff;font-size:13px;font-weight:700;letter-spacing:.3px;
+  padding:7px 13px;border-radius:20px;box-shadow:0 2px 6px rgba(26,115,232,.28);
+  display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;
+}
+.foldbtn.closed{background:#fff;color:var(--blue);border:1.5px solid var(--blue);box-shadow:none;}
+/* 排序切换 */
+.sortbar{display:flex;align-items:center;gap:6px;margin:0 4px 10px;flex-wrap:wrap;}
+.sortbar span{font-size:12.5px;color:var(--sub);}
+.sortbtn{background:#f0f2f5;color:#4b5563;font-size:12.5px;font-weight:500;padding:6px 12px;border-radius:16px;}
+.sortbtn.on{background:var(--blue);color:#fff;font-weight:600;}
 
 /* ===== 词卡 ===== */
 .wcard{
@@ -164,13 +178,18 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 .stage-word .sp.on{color:#2563eb;}
 .stage-word .spdot{color:#7b8496;font-weight:400;font-size:.6em;vertical-align:middle;margin:0 .2em;}
 .stage-phon{font-size:17px;color:#8b94a3;margin:6px 0 12px;}
+.stage-phon .phon-full{display:block;font-size:21px;color:#5b6473;margin-bottom:4px;letter-spacing:.5px;}
+.stage-phon .phon-blk{display:block;font-size:16px;color:#9aa3b2;}
+.stage-phon .pb{display:inline-block;margin:0 1px;}
+.stage-phon .ph{display:inline-block;padding:1px 2px;border-radius:4px;transition:background .12s,color .12s;}
+.stage-phon .ph.on{background:#e8f0fe;color:#2563eb;font-weight:600;}
 /* 音标统一左向、横排、IPA 友好字体：避免 ˈ（竖线修饰符）/ ɹ（翻转 r）等被误排成竖排或镜像 */
 .stage-phon,.phon,.ipa-cell .sym,.exs-ipa{
   unicode-bidi:isolate;direction:ltr;writing-mode:horizontal-tb;
   text-orientation:mixed;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Lucida Sans Unicode","Noto Sans",Arial,sans-serif;
 }
-.stage-mean{font-size:17px;color:#4b5563;margin:0 0 16px;max-width:26em;}
+.stage-mean{font-size:19px;color:#4b5563;margin:0 0 16px;max-width:26em;}
 .stage-mean.active{color:var(--green);font-weight:600;}
 .stage-ex{font-size:19px;line-height:1.45;color:#222;max-width:24em;margin:6px 0;}
 .stage-ex.active{color:var(--blue);font-weight:600;}
@@ -181,8 +200,9 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 .stage-bar .wide{grid-column:1 / -1;}
 .stage-ctrl{margin:8px 0;order:-1;}
 .stage-main{order:0;}
-.stage-ctrl-head{width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(127,137,153,.12);border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:14px;}
-.stage-ctrl-head .arrow{color:var(--sub);}
+.stage-ctrl-head{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 14px;background:#f2f7ff;border:1.5px solid #cddffb;border-radius:12px;color:var(--blue);font-size:15px;font-weight:700;}
+.stage-ctrl-head .ttl{display:inline-flex;align-items:center;gap:6px;}
+.stage-ctrl-head .foldbtn{padding:6px 13px;font-size:13px;box-shadow:0 2px 6px rgba(26,115,232,.22);}
 .stage-ctrl-body{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;max-height:44vh;overflow:auto;}
 .stage-ctrl-body .row{margin:5px 0;}
 .stage-ctrl-body .split{padding:5px 0;}
@@ -216,6 +236,7 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 .mine .m-edit{margin-top:8px;}
 .mine .m-edit .cn-input{width:100%;padding:8px 10px;border:1px solid #cfd6e2;border-radius:8px;font-size:14.5px;background:#fbfcfe;}
 #sheetMean{width:100%;padding:9px 11px;border:1px solid #cfd6e2;border-radius:8px;font-size:15px;background:#fff;box-sizing:border-box;}
+#sheetPhonFull{width:100%;padding:9px 11px;border:1px solid #cfd6e2;border-radius:8px;font-size:16px;letter-spacing:1px;background:#fff;box-sizing:border-box;}
 #sheetSpell,#sheetPhon{width:100%;padding:10px 12px;border:1px solid #cfd6e2;border-radius:8px;font-size:17px;letter-spacing:2px;background:#fff;box-sizing:border-box;}
 .row-inline{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;}
 .row-inline button{flex:0 0 auto;}
@@ -274,12 +295,36 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
     <p class="hint">词卡上的 <b>＋</b> 把词加入朗读列表，<b>✎</b> 编辑例句（绿色＝已有例句），<b>✖</b> 删除。</p>
   </div>
 
-  <h3 class="sec">📚 单词库（<span id="cntMaster">0</span>）</h3>
-  <div id="masterList"></div>
+  <div class="card">
+    <div class="grid2">
+      <button onclick="exportTXT()">⬇ 导出词库 TXT</button>
+      <button class="ghost" onclick="document.getElementById('importFile').click()">⬆ 导入词库 TXT</button>
+    </div>
+    <input type="file" id="importFile" accept=".txt" style="display:none" onchange="importTXT(event)">
+    <p class="hint">导出是「单词 + 音标」两列，文件名自动带当天日期；导入每行一个词，音标可省略。</p>
+  </div>
 
-  <h3 class="sec">📝 朗读列表（<span id="cntRead">0</span>）</h3>
-  <p class="hint">点词条可单独听一遍；拖不动就点 ＋ 从上面加进来。</p>
-  <div id="readList"></div>
+  <div class="secbar">
+    <h3 class="sec">📚 单词库（<span id="cntMaster">0</span>）</h3>
+    <button class="foldbtn" id="libFold" onclick="toggleFold('lib')">收起 ▴</button>
+  </div>
+  <div id="libBody">
+    <div class="sortbar">
+      <span>排序</span>
+      <button class="sortbtn on" id="sortTime" onclick="setSort('time')">最新在上</button>
+      <button class="sortbtn" id="sortAlpha" onclick="setSort('alpha')">A → Z</button>
+    </div>
+    <div id="masterList"></div>
+  </div>
+
+  <div class="secbar">
+    <h3 class="sec">📝 朗读列表（<span id="cntRead">0</span>）</h3>
+    <button class="foldbtn" id="readFold" onclick="toggleFold('read')">收起 ▴</button>
+  </div>
+  <div id="readBody">
+    <p class="hint">点词条可单独听一遍；拖不动就点 ＋ 从上面加进来。</p>
+    <div id="readList"></div>
+  </div>
 </section>
 
 <!-- ============ Tab 2：朗读 ============ -->
@@ -348,15 +393,13 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
   </div>
 
   <div class="card">
-    <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">备份 / 导入导出</h3>
+    <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">整站备份 / 恢复</h3>
     <div class="btn-group">
-      <button onclick="exportJSON()"><b>导出完整 JSON</b><span>包含词库、朗读列表、例句、音标、设置</span></button>
-      <button onclick="document.getElementById('importJson').click()"><b>导入并合并 JSON</b><span>从备份文件恢复（会先自动备份当前数据）</span></button>
-      <button onclick="exportTXT()"><b>导出 TXT</b><span>只导出单词和音标，便于放到别处</span></button>
-      <button onclick="document.getElementById('importFile').click()"><b>导入 TXT</b><span>每行「单词 音标」，音标可省略</span></button>
+      <button onclick="exportJSON()"><b>导出完整 JSON</b><span>整站备份：词库、朗读列表、例句、释义、音标、设置全都在内</span></button>
+      <button onclick="document.getElementById('importJson').click()"><b>导入并合并 JSON</b><span>换手机、重装系统靠它恢复（会先自动备份当前数据）</span></button>
     </div>
     <input type="file" id="importJson" accept=".json,application/json" style="display:none" onchange="importJSON(event)">
-    <input type="file" id="importFile" accept=".txt" style="display:none" onchange="importTXT(event)">
+    <p class="hint">想要纯词表（只有单词和音标）请到「朗读列表管理」页，那里有 TXT 导入导出。</p>
   </div>
 
   <div class="card">
@@ -388,7 +431,7 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
   </div>
   <div class="stage-ctrl">
     <button class="stage-ctrl-head" type="button" onclick="toggleStageCtrl()">
-      <span>朗读设置</span><span class="arrow" id="stageCtrlArrow">▾</span>
+      <span class="ttl">朗读设置</span><span class="foldbtn closed" id="stageCtrlArrow">展开 ▾</span>
     </button>
     <div class="stage-ctrl-body hidden" id="stageCtrlBody">
       <div class="row">
@@ -492,6 +535,16 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
       <h4 id="sheetTitle">编辑</h4>
       <button class="sheet-close" onclick="closeSheet()" aria-label="关闭">✕</button>
     </div>
+
+    <section class="edit-sec">
+      <h5>音标</h5>
+      <label>整词音标，可直接粘贴词典音标（支持 ˈ ˌ 重音符）</label>
+      <div class="row-inline">
+        <input type="text" id="sheetPhonFull" placeholder="在此粘贴音标" oninput="syncPhonInput()" />
+        <button class="ghost" onclick="savePhonEdit()">保存音标</button>
+      </div>
+      <p class="tips">当前生效：<span id="sheetPhonNow">—</span>（留空保存 = 撤销手工音标，回到自动音标）</p>
+    </section>
 
     <section class="edit-sec">
       <h5>中文释义</h5>
@@ -608,6 +661,8 @@ let examples    = JSON.parse(localStorage.getItem("examples")    || "{}");
 let means       = JSON.parse(localStorage.getItem("means")       || "{}");
 /* 个人手工对齐覆盖层：{word: [{g,ph}]}；优先于静态底表 align.json，不回写底表 */
 let alignOverride = JSON.parse(localStorage.getItem("alignOverride") || "{}");
+/* 个人手工音标覆盖层：{word: "/ˈ.../" 整条音标文本}；优先级最高，可带 ˈ ˌ 重音符 */
+let phonOverride = JSON.parse(localStorage.getItem("phonOverride") || "{}");
 
 const CFG_KEY = "wr_sync_cfg", META_KEY = "wr_meta", SET_KEY = "wr_settings";
 const savedCfg = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
@@ -723,6 +778,7 @@ function collectState(){
     masterWords: masterWords, readWords: readWords,
     phoneticMap: phoneticMap, examples: examples,
     alignOverride: alignOverride,
+    phonOverride: phonOverride,
     means: means,
     settings: collectSettings()
   };
@@ -739,6 +795,7 @@ function writeLocal(dirty){
   localStorage.setItem("examples",    JSON.stringify(examples));
   localStorage.setItem("means",       JSON.stringify(means));
   localStorage.setItem("alignOverride", JSON.stringify(alignOverride));
+  localStorage.setItem("phonOverride",  JSON.stringify(phonOverride));
   if(dirty !== false){
     meta.updatedAt = Date.now(); meta.dirty = true;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
@@ -757,7 +814,9 @@ function applyState(s, opt){
   examples    = s.examples && typeof s.examples === "object" ? s.examples : {};
   means       = s.means && typeof s.means === "object" ? s.means : means;
   alignOverride = s.alignOverride && typeof s.alignOverride === "object" ? s.alignOverride : {};
+  phonOverride  = s.phonOverride  && typeof s.phonOverride  === "object" ? s.phonOverride  : {};
   migrateExamples();
+  applyAlignOverride();   /* 覆盖层变了，重建合并后的对齐表 */
   if(s.settings) applySettings(s.settings);
   writeLocal(opt.dirty === false ? false : true);
   render();
@@ -768,11 +827,12 @@ function applyState(s, opt){
    4. 渲染词卡
    ============================================================ */
 const phonPending = new Set();
+const phonMiss = new Set();   /* 在线查失败的词：本会话内不重复请求，刷新后重试 */
 let renderTimer = null;
 function scheduleRender(){ clearTimeout(renderTimer); renderTimer = setTimeout(render, 200); }
 
 function cardHtml(w, i, kind){
-  const ph  = phoneticMap[w] || "...";
+  const ph  = displayPhonetic(w) || "...";
   const exs = exList(w);
   const has = exs.length ? " has" : "";
   const inRead = readWords.indexOf(w) > -1;
@@ -804,26 +864,85 @@ function cardHtml(w, i, kind){
       '</div>' + blkHtml + exHtml + '</div>';
 }
 
+/* ---- 排序 & 折叠：属于本机界面偏好，存 localStorage，不进云同步 ---- */
+const SORT_KEY = "wr_sort_v1", FOLD_KEY = "wr_fold_v1";
+let sortMode = localStorage.getItem(SORT_KEY) === "alpha" ? "alpha" : "time";
+
+function orderIdx(arr){
+  const idx = arr.map((_, i) => i);
+  if(sortMode === "alpha"){
+    idx.sort((a, b) => arr[a].localeCompare(arr[b], "en", { sensitivity: "base" }));
+  }else{
+    idx.reverse();          /* 数组是 push 追加的，反转即“最新添加在最上面” */
+  }
+  return idx;
+}
+
+function setSort(m){
+  sortMode = (m === "alpha") ? "alpha" : "time";
+  localStorage.setItem(SORT_KEY, sortMode);
+  $("sortTime").classList.toggle("on", sortMode === "time");
+  $("sortAlpha").classList.toggle("on", sortMode === "alpha");
+  render();
+}
+
+const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"] };
+
+function applyFoldState(kind, closed){
+  const [bodyId, btnId] = FOLD_MAP[kind];
+  const body = document.getElementById(bodyId), btn = document.getElementById(btnId);
+  if(!body || !btn) return;
+  body.classList.toggle("hidden", closed);
+  btn.classList.toggle("closed", closed);
+  btn.innerText = closed ? "展开 ▾" : "收起 ▴";
+}
+
+function toggleFold(kind){
+  const [bodyId] = FOLD_MAP[kind];
+  const body = document.getElementById(bodyId);
+  if(!body) return;
+  const closed = !body.classList.contains("hidden");
+  applyFoldState(kind, closed);
+  let st = {};
+  try{ st = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); }catch(e){}
+  st[kind] = closed ? 1 : 0;
+  localStorage.setItem(FOLD_KEY, JSON.stringify(st));
+}
+
+function initLibUi(){
+  let st = {};
+  try{ st = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); }catch(e){}
+  applyFoldState("lib",  !!st.lib);
+  applyFoldState("read", !!st.read);
+  $("sortTime").classList.toggle("on", sortMode === "time");
+  $("sortAlpha").classList.toggle("on", sortMode === "alpha");
+}
+
 function render(){
+  /* 按当前排序生成“显示位置 → 真实索引”，data-i 始终是真实索引，删除/编辑不会错位 */
+  const mi = orderIdx(masterWords);
+  const ri = orderIdx(readWords);
   masterEl.innerHTML = masterWords.length
-    ? masterWords.map((w, i) => cardHtml(w, i, "m")).join("")
+    ? mi.map(i => cardHtml(masterWords[i], i, "m")).join("")
     : '<p class="hint">还没有单词，上面输入框加一个试试。</p>';
   readEl.innerHTML = readWords.length
-    ? readWords.map((w, i) => cardHtml(w, i, "r")).join("")
+    ? ri.map(i => cardHtml(readWords[i], i, "r")).join("")
     : '<p class="hint">朗读列表是空的，在词库里点「＋」加进来。</p>';
   $("cntMaster").innerText = masterWords.length;
   $("cntRead").innerText = readWords.length;
   masterWords.concat(readWords).forEach(w => {
-    if(!phoneticMap[w] && !phonPending.has(w)){
-      phonPending.add(w);
-      fetchPhonetic(w).then(p => {
-        phonPending.delete(w);
-        document.querySelectorAll('[data-phon="' + w.replace(/"/g, '\\"') + '"]').forEach(el => el.innerText = p);
-      });
-    }
+    /* 已有手工音标 / 对齐表音标就不必再查在线；查失败的词本次使用内不再重试 */
+    if(displayPhonetic(w) || phonMiss.has(w) || phonPending.has(w)) return;
+    phonPending.add(w);
+    fetchPhonetic(w).then(p => {
+      phonPending.delete(w);
+      if(!p || p === "-") phonMiss.add(w);   /* 只记在内存，刷新页面后会重试 */
+      else document.querySelectorAll('[data-phon="' + w.replace(/"/g, '\\"') + '"]').forEach(el => el.innerText = p);
+    });
   });
 }
 
+/* 在线查失败的词：本会话内不重复请求，但绝不写进 phoneticMap */
 async function fetchPhonetic(word){
   let p = "-";
   try{
@@ -831,8 +950,7 @@ async function fetchPhonetic(word){
     const d = await r.json();
     p = (d[0] && d[0].phonetics || []).find(x => x.text)?.text || "-";
   }catch(e){ p = "-"; }
-  phoneticMap[word] = p;
-  save();
+  if(p && p !== "-"){ phoneticMap[word] = p; save(); }   /* 只缓存有效音标 */
   return p;
 }
 
@@ -1000,6 +1118,42 @@ function applyAlignOverride(){
     else delete alignMap[w];
   }
 }
+/* 对齐表拼出的音标（48 音素序列，不含重音）；无对齐返回空串 */
+function alignPhonetic(w){
+  const b = alignMap[String(w).toLowerCase()];
+  if(!b || !b.length) return "";
+  return "/" + b.map(x => x.ph.join("")).join("") + "/";
+}
+/* 显示用音标：手工音标 > 对齐表拼接 > 在线查询（"-" 视为没有） */
+function displayPhonetic(w){
+  const key = String(w).toLowerCase();
+  if(phonOverride[key]) return phonOverride[key];
+  const a = alignPhonetic(key);
+  if(a) return a;
+  const p = phoneticMap[w] || phoneticMap[key];
+  if(p && p !== "-") return p;
+  return "";
+}
+/* 当前生效音标的来源说明，显示在编辑面板里 */
+function phonNowText(w){
+  const key = String(w).toLowerCase();
+  if(phonOverride[key]) return "手工音标 " + phonOverride[key];
+  const a = alignPhonetic(key);
+  if(a) return "对齐表 " + a + "（缺重音，可粘贴词典音标补上）";
+  const p = phoneticMap[w] || phoneticMap[key];
+  if(p && p !== "-") return "在线查询 " + p;
+  return "暂无，建议粘贴词典音标";
+}
+/* 保存手工音标：空输入 = 撤销覆盖 */
+function savePhonEdit(){
+  const w = String(sheetWord).toLowerCase(); if(!w) return;
+  const txt = $("sheetPhonFull").value.trim();
+  if(txt) phonOverride[w] = txt; else delete phonOverride[w];
+  writeLocal(true); render();
+  if($("sheetPhonNow")) $("sheetPhonNow").textContent = phonNowText(w);
+  if(playing && curIdx >= 0 && readWords[curIdx] === sheetWord) showStage(curIdx);
+  toast(txt ? "音标已保存" : "已撤销手工音标");
+}
 /* 保存某词手工对齐覆盖；blocks 为空数组 = 撤销覆盖。不回写静态底表 */
 function saveAlignOverride(word, blocks){
   word = String(word).toLowerCase();
@@ -1018,6 +1172,7 @@ async function loadAlign(){
   render();
   if(playing && curIdx >= 0 && readWords[curIdx]){
     $("stageWord").innerHTML = stageWordHtml(readWords[curIdx]);
+    $("stagePhon").innerHTML = stagePhonHtml(readWords[curIdx]);
   }
 }
 
@@ -1097,6 +1252,30 @@ function markSyl(j){
 }
 function clearSyl(){
   $("stageWord").querySelectorAll(".sp").forEach(s => s.classList.remove("on"));
+  $("stagePhon").querySelectorAll(".ph").forEach(s => s.classList.remove("on"));
+}
+/* 单个音素高亮：音标层播到哪个音素就点亮哪个 */
+function markPhone(bi, pi){
+  const el = $("stagePhon");
+  el.querySelectorAll(".ph").forEach(s => {
+    s.classList.toggle("on", +s.dataset.b === bi && +s.dataset.p === pi);
+  });
+}
+/* 朗读屏音标：上行显示整条音标（含重音，保留整词印象），下行分块逐音素便于高亮 */
+function stagePhonHtml(w){
+  const full = cleanPhon(displayPhonetic(w));
+  const al = alignMap[String(w).toLowerCase()];
+  let head = full ? '<span class="phon-full">' + escapeHtml(full) + '</span>' : '';
+  if(al && al.length){
+    const blocks = al.map((b, i) =>
+      '<span class="pb">/' + b.ph.map((p, k) =>
+        '<span class="ph" data-b="' + i + '" data-p="' + k + '">' + escapeHtml(p) + '</span>'
+      ).join('') + '/</span>'
+    ).join(' ');
+    return (head || '<span class="phon-full">/' + escapeHtml(al.map(x => x.ph.join("")).join("")) + '/</span>') +
+           '<span class="phon-blk">' + blocks + '</span>';
+  }
+  return head || escapeHtml(String(w));
 }
 
 function pickMeans(w){
@@ -1151,7 +1330,7 @@ function showStage(i){
   const exs = exList(w);
   const mm  = pickMeans(w);
   $("stageWord").innerHTML = stageWordHtml(w);
-  $("stagePhon").innerText = cleanPhon(phoneticMap[w] || "");
+  $("stagePhon").innerHTML = stagePhonHtml(w);
   $("stageMean").innerText = mm ? mm.mean : "";
   $("stageProgress").innerText = (i + 1) + " / " + readWords.length;
   for(let n = 1; n <= 5; n++){
@@ -1189,14 +1368,15 @@ async function playOneWord(i, my){
   if(smode !== "none"){
     if(useAlign){
       for(let k = 0; k < spTimes; k++){
-        /* ② 音标层：按块播音素，块间停顿 */
+        /* ② 音标层：逐音素播放，播到哪个音素就点亮哪个音标 */
         for(let j = 0; j < al.length; j++){
           if(!isLive(my)){ clearSyl(); return; }
           const b = al[j];
-          markSyl(j);
-          for(const ph of b.ph){
+          for(let k = 0; k < b.ph.length; k++){
             if(!isLive(my)){ clearSyl(); return; }
-            await playPhone(ph, rate);
+            markPhone(j, k);
+            await playPhone(b.ph[k], rate);
+            if(!isLive(my)){ clearSyl(); return; }
             await wait(110);
           }
           clearSyl();
@@ -1371,12 +1551,15 @@ function toggleStageCtrl(){
   const body = $("stageCtrlBody");
   const arrow = $("stageCtrlArrow");
   const collapsed = body.classList.toggle("hidden");
-  arrow.innerText = collapsed ? "▾" : "▴";
+  arrow.innerText = collapsed ? "展开 ▾" : "收起 ▴";
+  arrow.classList.toggle("closed", collapsed);
 }
 
 function highlight(i){
-  Array.prototype.forEach.call(readEl.children, (el, idx) => {
-    if(el.classList) el.classList.toggle("reading", idx === i);
+  /* 列表可能按“最新在上”或字母序显示，子元素顺序 ≠ 数组顺序，按 data-i 匹配 */
+  Array.prototype.forEach.call(readEl.children, el => {
+    if(!el.classList) return;
+    el.classList.toggle("reading", el.dataset && (+el.dataset.i) === i);
   });
 }
 
@@ -1453,7 +1636,8 @@ function tokenizeFront(s){
 function splitBlock(s){ return String(s || '').trim().split(/[\s.]+/).filter(Boolean); }
 /* 解析两行分割；返回 { blocks, reset }。空输入 = 撤销覆盖。非法抛错。 */
 function parseAlignFront(word, spellStr, phonStr){
-  const g = splitBlock(spellStr), p = splitBlock(phonStr);
+  /* 重音符 ˈ ˌ 不属于发音音素：切块前统一剥离，允许直接粘贴词典音标 */
+  const g = splitBlock(spellStr), p = splitBlock(String(phonStr || "").replace(/[ˈˌ]/g, ""));
   if(!g.length && !p.length) return { blocks: [], reset: true };
   if(g.length !== p.length) throw new Error('块数不等：拼写 ' + g.length + ' 块 / 音标 ' + p.length + ' 块');
   if(g.join('').toLowerCase() !== String(word).toLowerCase()) throw new Error('字母拼接「' + g.join('') + '」≠ 单词「' + word + '」');
@@ -1478,21 +1662,51 @@ function renderAutoView(){
     '<div class="auto-row"><span class="auto-tag">字母</span>' + g + '</div>' +
     '<div class="auto-row"><span class="auto-tag">音标</span>' + p + '</div>';
 }
+/* 词典音标 → 分割框音素串：去斜杠/重音，但保留块间空格 */
+function cleanForAlign(txt){
+  let s = String(txt == null ? '' : txt);
+  s = s.replace(/\((r)?\)/g, '').replace(/[()\[\]]/g, '');   /* 去掉可选音括号，保留框内字符 */
+  s = s.replace(/[\/\[\]]/g, '').replace(/[ˈˌ'’,.ˊ^?\\-]/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  let out = '';
+  for(const ch of s){ out += RAW_CHAR_MAP[ch] !== undefined ? RAW_CHAR_MAP[ch] : ch; }
+  return out;
+}
+/* 编辑面板回填：默认显示整词、音标行留空；只有手工数据才回填分块版本 */
 function fillAlignFields(){
   const w = String(sheetWord).toLowerCase();
-  const b = alignMap[w];
-  let phon = "";
-  if(b && b.length){
-    phon = b.map(x => x.ph.join("")).join("");
-  }else if(phoneticMap[sheetWord]){
-    phon = cleanRawPhonetic(phoneticMap[sheetWord]);
+  const mine = alignOverride[w];   /* 我以前手工保存过的对齐 */
+  let spell = sheetWord, phon = "";
+  if(mine && mine.length){
+    spell = mine.map(x => x.g).join(" ");
+    phon  = mine.map(x => x.ph.join("")).join(" ");
+  }else{
+    phon = phonOverride[w] ? cleanForAlign(phonOverride[w]) : "";   /* 只回填粘贴过的音标 */
   }
-  $("sheetSpell").value = sheetWord;
+  $("sheetSpell").value = spell;
   $("sheetPhon").value = phon;
+  refreshAlignPreview();
+}
+/* 在音标框里粘贴/修改时，实时把音标带进分割行 */
+function syncPhonInput(){
+  const w = String(sheetWord).toLowerCase(); if(!w) return;
+  const txt = $("sheetPhonFull").value.trim();
+  $("sheetPhon").value = txt ? cleanForAlign(txt) : "";
   refreshAlignPreview();
 }
 function refreshAlignPreview(){
   const word = sheetWord; if(!word) return;
+  const g = splitBlock($("sheetSpell").value);
+  const p = splitBlock(String($("sheetPhon").value || "").replace(/[ˈˌ]/g, ""));
+  /* 音标还没分块时不报红字，给可操作的提示，方便边编辑边对齐 */
+  if(g.length && p.length && g.length !== p.length){
+    $("sheetHint").textContent = "";
+    $("sheetPreview").innerHTML = '<span class="tips">拼写 ' + g.length + ' 块 / 音标 ' + p.length +
+      ' 块，两行块数要一致：给块数少的那行加空格细分' +
+      (p.length < g.length ? '（音标按 ' + escapeHtml(g.join(' / ')) + ' 对齐）' : '（拼写按音标分的 ' + p.length + ' 块对齐）') +
+      '</span>';
+    return;
+  }
   try{
     const { blocks, reset } = parseAlignFront(word, $("sheetSpell").value, $("sheetPhon").value);
     $("sheetHint").textContent = "";
@@ -1529,6 +1743,8 @@ function openSheet(word){
   $("sheetTitle").innerText = "编辑 " + word;
   $("exEn").value = ""; $("exCn").value = "";
   $("sheetMean").value = means[w] || "";
+  $("sheetPhonFull").value = phonOverride[w] || "";   /* 只回填手工音标，不把自动音标写进来 */
+  $("sheetPhonNow").textContent = phonNowText(w);
   fillAlignFields();
   renderAutoView();
   $("exCands").innerHTML = '<p class="tips">正在向词典取候选…</p>';
@@ -1828,6 +2044,7 @@ async function mergeCloud(){
     });
     Object.keys(c.means || {}).forEach(k => { if(!means[k]) means[k] = c.means[k]; });
     Object.keys(c.alignOverride || {}).forEach(k => { if(!alignOverride[k]) alignOverride[k] = c.alignOverride[k]; });
+    Object.keys(c.phonOverride || {}).forEach(k => { if(!phonOverride[k]) phonOverride[k] = c.phonOverride[k]; });
     applyAlignOverride();
 
     writeLocal(true);
@@ -1887,10 +2104,12 @@ function enterExistingCode(){
    13. TXT / JSON 备份
    ============================================================ */
 function exportTXT(){
-  const text = masterWords.map(w => w + " " + (phoneticMap[w] || "-")).join("\n");
+  const d = new Date();
+  const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+  const text = masterWords.map(w => w + " " + (displayPhonetic(w) || "-")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  a.download = "word-library.txt";
+  a.download = "单词库-" + stamp + ".txt";
   a.click();
 }
 
@@ -1904,7 +2123,7 @@ function importTXT(e){
       const w = (parts[0] || "").toLowerCase();
       if(!w) return;
       if(masterWords.indexOf(w) === -1) masterWords.push(w);
-      if(parts[1] && parts[1] !== "-") phoneticMap[w] = parts[1];
+      if(parts[1] && parts[1] !== "-") phonOverride[w] = parts.slice(1).join(" ");  /* 导入的音标视为手工音标 */
     });
     save(); render(); toast("已导入 TXT");
     e.target.value = "";
@@ -2010,6 +2229,7 @@ function init(){
   bindIpa();
   bindList(masterEl, "m");
   bindList(readEl, "r");
+  initLibUi();
 
   $("tabs").onclick = ev => {
     const b = ev.target.closest("button[data-tab]");
