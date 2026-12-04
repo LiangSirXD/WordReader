@@ -1,0 +1,25 @@
+# ===== 依赖 =====
+node_modules/
+
+# ===== 备份与压缩包（体积大，不入库） =====
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+
+# ===== 本地调试页（保留在磁盘，不进版本库） =====
+grapheme-test.html
+grapheme-test2.html
+syllable-test.html
+
+# ===== 系统 / 编辑器垃圾 =====
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# ===== 临时输出 =====
+*.log
+*.tmp
