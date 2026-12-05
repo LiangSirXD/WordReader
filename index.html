@@ -1110,6 +1110,8 @@ async function loadMeans(){
 
 /* ---- 发音块对齐表 {word:[{g,ph}]}：两层两段式拼读的数据 ---- */
 let alignMap = {};
+/* ---- 词典标准音标表 {word:"/ˌvɪzəˈbɪləti/"}：只用于显示层，带重音与短 i，不参与发音 ---- */
+let phonIpa = {};
 /* 把个人手工对齐覆盖叠加到底表之上；空块 = 撤销该词覆盖 */
 function applyAlignOverride(){
   for(const w of Object.keys(alignOverride)){
@@ -1124,10 +1126,11 @@ function alignPhonetic(w){
   if(!b || !b.length) return "";
   return "/" + b.map(x => x.ph.join("")).join("") + "/";
 }
-/* 显示用音标：手工音标 > 对齐表拼接 > 在线查询（"-" 视为没有） */
+/* 显示用音标：手工音标 > 词典标准音标 > 对齐表拼接 > 在线查询（"-" 视为没有） */
 function displayPhonetic(w){
   const key = String(w).toLowerCase();
   if(phonOverride[key]) return phonOverride[key];
+  if(phonIpa[key]) return phonIpa[key];
   const a = alignPhonetic(key);
   if(a) return a;
   const p = phoneticMap[w] || phoneticMap[key];
@@ -1138,6 +1141,7 @@ function displayPhonetic(w){
 function phonNowText(w){
   const key = String(w).toLowerCase();
   if(phonOverride[key]) return "手工音标 " + phonOverride[key];
+  if(phonIpa[key]) return "词典标准音标 " + phonIpa[key] + "（含重音，只用于显示；发音按下面 48 音素分块）";
   const a = alignPhonetic(key);
   if(a) return "对齐表 " + a + "（缺重音，可粘贴词典音标补上）";
   const p = phoneticMap[w] || phoneticMap[key];
@@ -1148,6 +1152,11 @@ function phonNowText(w){
 function savePhonEdit(){
   const w = String(sheetWord).toLowerCase(); if(!w) return;
   const txt = $("sheetPhonFull").value.trim();
+  /* 没动过就点保存：不把自动音标固化成手工音标，保持跟随词典更新 */
+  if(txt && !phonOverride[w] && txt === displayPhonetic(w).trim()){
+    toast("音标未改动，继续用自动音标");
+    return;
+  }
   if(txt) phonOverride[w] = txt; else delete phonOverride[w];
   writeLocal(true); render();
   if($("sheetPhonNow")) $("sheetPhonNow").textContent = phonNowText(w);
@@ -1168,6 +1177,10 @@ async function loadAlign(){
     const r = await fetch("align.json", { cache: "no-cache" });
     if(r.ok) alignMap = await r.json();
   }catch(e){ alignMap = {}; }
+  try{
+    const r2 = await fetch("phon-ipa.json", { cache: "no-cache" });
+    if(r2.ok) phonIpa = await r2.json();
+  }catch(e){ phonIpa = {}; }
   applyAlignOverride();
   render();
   if(playing && curIdx >= 0 && readWords[curIdx]){
@@ -1323,6 +1336,7 @@ document.addEventListener("visibilitychange", () => {
    9. 沉浸朗读屏
    ============================================================ */
 let gen = 0, playing = false, paused = false, curIdx = -1, singleGen = 0;
+let playSeq = [];   /* 本轮播放顺序（真实索引序列），与列表显示顺序一致 */
 const isLive = my => my === gen;
 
 function showStage(i){
@@ -1332,7 +1346,8 @@ function showStage(i){
   $("stageWord").innerHTML = stageWordHtml(w);
   $("stagePhon").innerHTML = stagePhonHtml(w);
   $("stageMean").innerText = mm ? mm.mean : "";
-  $("stageProgress").innerText = (i + 1) + " / " + readWords.length;
+  const pos = playSeq.indexOf(i);
+  $("stageProgress").innerText = ((pos < 0 ? 0 : pos) + 1) + " / " + readWords.length;
   for(let n = 1; n <= 5; n++){
     $("stageEx" + n).innerText = exs[n - 1] ? exs[n - 1].en : "";
     $("stageCn" + n).innerText = exs[n - 1] && exs[n - 1].cn ? exs[n - 1].cn : "";
@@ -1494,14 +1509,18 @@ async function startAt(from){
   $("stagePauseBtn").innerText = "⏸ 暂停";
   acquireWakeLock();
 
+  playSeq = orderIdx(readWords);        /* 与列表显示顺序一致：默认最新在前 */
+  let pos = playSeq.indexOf(from);      /* from 是真实索引，换算成播放位置 */
+  if(pos < 0) pos = 0;
+
   const loops = Math.max(1, +repeatList.value || 1);
   for(let lp = 0; lp < loops; lp++){
-    for(let i = from; i < readWords.length; i++){
+    for(let p = pos; p < playSeq.length; p++){
       if(!isLive(my)) return;
-      await playOneWord(i, my);
+      await playOneWord(playSeq[p], my);
       if(!isLive(my)) return;
     }
-    from = 0;
+    pos = 0;
   }
   if(isLive(my)) finishPlayback();
 }
@@ -1516,7 +1535,8 @@ function finishPlayback(){
 function readList(){
   if(!readWords.length){ toast("朗读列表是空的"); return; }
   if(readExample.checked) prefetchExamples(readWords);
-  startAt(0);   // 播放中再点开始：打断当前，从第一个词重读
+  const seq = orderIdx(readWords);
+  startAt(seq.length ? seq[0] : 0);   // 从“显示顺序的第一个”开始读（默认是最新加的词）
 }
 
 function stopRead(){
@@ -1543,8 +1563,11 @@ function stageTogglePause(){
 
 function stageStep(d){
   if(!readWords.length) return;
-  const t = Math.min(readWords.length - 1, Math.max(0, (curIdx < 0 ? 0 : curIdx) + d));
-  startAt(t);
+  if(!playSeq.length) playSeq = orderIdx(readWords);
+  let pos = playSeq.indexOf(curIdx);
+  if(pos < 0) pos = 0;
+  pos = Math.min(playSeq.length - 1, Math.max(0, pos + d));
+  startAt(playSeq[pos]);
 }
 function stageReplay(){ startAt(curIdx < 0 ? 0 : curIdx); }
 function toggleStageCtrl(){
@@ -1676,12 +1699,15 @@ function cleanForAlign(txt){
 function fillAlignFields(){
   const w = String(sheetWord).toLowerCase();
   const mine = alignOverride[w];   /* 我以前手工保存过的对齐 */
+  const auto = alignMap[w];        /* 底表自动分块 */
+  /* 分块优先级：手工对齐 > 底表自动分块 > 手工音标（整词 + 清洗后的音标） */
+  const use  = (mine && mine.length) ? mine : ((auto && auto.length) ? auto : null);
   let spell = sheetWord, phon = "";
-  if(mine && mine.length){
-    spell = mine.map(x => x.g).join(" ");
-    phon  = mine.map(x => x.ph.join("")).join(" ");
-  }else{
-    phon = phonOverride[w] ? cleanForAlign(phonOverride[w]) : "";   /* 只回填粘贴过的音标 */
+  if(use){
+    spell = use.map(x => x.g).join(" ");
+    phon  = use.map(x => x.ph.join("")).join(" ");
+  }else if(phonOverride[w]){
+    phon = cleanForAlign(phonOverride[w]);
   }
   $("sheetSpell").value = spell;
   $("sheetPhon").value = phon;
@@ -1743,7 +1769,7 @@ function openSheet(word){
   $("sheetTitle").innerText = "编辑 " + word;
   $("exEn").value = ""; $("exCn").value = "";
   $("sheetMean").value = means[w] || "";
-  $("sheetPhonFull").value = phonOverride[w] || "";   /* 只回填手工音标，不把自动音标写进来 */
+  $("sheetPhonFull").value = displayPhonetic(w) || "";   /* 回填当前生效音标（手工 > 对齐 > 在线） */
   $("sheetPhonNow").textContent = phonNowText(w);
   fillAlignFields();
   renderAutoView();
