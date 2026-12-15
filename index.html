@@ -414,6 +414,47 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
   </div>
 
   <div class="card">
+    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">神经网络语音（自建代理）</h3>
+    <div class="row" style="margin:0 0 10px">
+      <label style="flex:1">启用：例句、释义改走 Edge 神经网络音色</label>
+      <input type="checkbox" id="edgeOn" />
+    </div>
+    <div class="row" style="margin:0 0 10px">
+      <label style="min-width:58px">地址</label>
+      <input id="edgeUrl" placeholder="https://xxx.duckdns.org" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff" />
+    </div>
+    <div class="row" style="margin:0 0 10px">
+      <label style="min-width:58px">令牌</label>
+      <input id="edgeKey" placeholder="代理的访问令牌" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff" />
+    </div>
+    <div class="row" style="margin:0 0 10px">
+      <label style="min-width:58px">英文</label>
+      <select id="edgeVoiceEn" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+        <option value="en-US-AriaNeural">Aria（女 · 美音 · 自然）</option>
+        <option value="en-US-GuyNeural">Guy（男 · 美音）</option>
+        <option value="en-US-JennyNeural">Jenny（女 · 美音）</option>
+        <option value="en-US-EmmaNeural">Emma（女 · 美音 · 清晰）</option>
+        <option value="en-GB-SoniaNeural">Sonia（女 · 英音）</option>
+        <option value="en-GB-RyanNeural">Ryan（男 · 英音）</option>
+      </select>
+    </div>
+    <div class="row" style="margin:0 0 10px">
+      <label style="min-width:58px">中文</label>
+      <select id="edgeVoiceZh" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+        <option value="zh-CN-YunxiNeural">云希（男 · 普通话）</option>
+        <option value="zh-CN-XiaoxiaoNeural">晓晓（女 · 普通话）</option>
+        <option value="zh-CN-YunyangNeural">云扬（男 · 播报）</option>
+        <option value="zh-CN-XiaoyiNeural">晓伊（女 · 活泼）</option>
+      </select>
+    </div>
+    <div class="btn-group">
+      <button onclick="testEdge()"><b>测试代理</b><span>念一句英文和一句中文，顺便看延迟</span></button>
+      <button onclick="clearTtsCache()"><b>清空语音缓存</b><span>缓存存在本机，正常情况下不用清</span></button>
+    </div>
+    <p class="hint" id="edgeHint">合成过的句子会存在本机，第二次秒开、离线也能听。<br>代理不通时会自动退回上面的系统音色，不会没声音。</p>
+  </div>
+
+  <div class="card">
     <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">整站备份 / 恢复</h3>
     <div class="btn-group">
       <button onclick="exportJSON()"><b>导出完整 JSON</b><span>整站备份：词库、朗读列表、例句、释义、音标、设置全都在内</span></button>
@@ -1068,10 +1109,14 @@ function playFileOnce(src, rate, timeoutMs){
   });
 }
 
-/* 播一次机器合成音（TTS） */
-function speakOnce(text, lang, rate, timeoutMs){
+/* 播一次机器合成音（TTS）：优先走自建代理，失败再退回系统音色 */
+async function speakOnce(text, lang, rate, timeoutMs){
+  if(!text) return;
+  if(edgeReady()){
+    const ok = await speakEdge(text, lang, rate, timeoutMs || (3000 + String(text).length * 260));
+    if(ok) return;
+  }
   return new Promise(resolve => {
-    if(!text) return resolve();
     try{
       const u = new SpeechSynthesisUtterance(text);
       const v = pickVoiceFor(lang);
@@ -1158,7 +1203,7 @@ function reloadVoices(force){
 }
 function tryVoice(){
   const rate = parseFloat(rateCtrl.value) || 1;
-  try{ speechSynthesis.cancel(); }catch(e){}
+  stopSpeech();
   speakOnce("This is how the example sentence sounds.", "en-US", rate)
     .then(() => speakOnce("这是中文释义的朗读效果。", "zh-CN", 1));
 }
@@ -1168,6 +1213,178 @@ function onVoiceChange(which){
   if(which === "zh") ttsVoiceZhURI = v; else ttsVoiceEnURI = v;
   saveSettings();
   reloadVoices(false);
+}
+
+/* ============================================================
+   Edge 神经网络语音（自建代理）+ 本机 IndexedDB 缓存
+   ============================================================ */
+const EDGE_KEY = "wr_edge_tts";
+const EDGE_DEFAULT_URL = "https://154.23.181.217.nip.io";   /* 自建代理默认地址，填一次就不用管了 */
+let edgeCfg = { on:false, url:EDGE_DEFAULT_URL, key:"", en:"en-US-AriaNeural", zh:"zh-CN-YunxiNeural" };
+let ttsAudio = null;          /* 正在播的代理音频，切词/暂停时要能掐断 */
+
+function loadEdgeCfg(){
+  try{ edgeCfg = Object.assign(edgeCfg, JSON.parse(localStorage.getItem(EDGE_KEY) || "{}")); }catch(e){}
+  if(!edgeCfg.url) edgeCfg.url = EDGE_DEFAULT_URL;
+  const on = $("edgeOn"), u = $("edgeUrl"), k = $("edgeKey");
+  if(on) on.checked = !!edgeCfg.on;
+  if(u) u.value = edgeCfg.url || "";
+  if(k) k.value = edgeCfg.key || "";
+  const se = $("edgeVoiceEn"), sz = $("edgeVoiceZh");
+  if(se && edgeCfg.en) se.value = edgeCfg.en;
+  if(sz && edgeCfg.zh) sz.value = edgeCfg.zh;
+  refreshEdgeHint();
+}
+function saveEdgeCfg(){
+  edgeCfg = {
+    on: !!($("edgeOn") && $("edgeOn").checked),
+    url: (((($("edgeUrl") || {}).value) || "").trim().replace(/\/+$/, "")) || EDGE_DEFAULT_URL,
+    key: ((($("edgeKey") || {}).value) || "").trim(),
+    en: (($("edgeVoiceEn") || {}).value) || "en-US-AriaNeural",
+    zh: (($("edgeVoiceZh") || {}).value) || "zh-CN-YunxiNeural"
+  };
+  localStorage.setItem(EDGE_KEY, JSON.stringify(edgeCfg));
+  refreshEdgeHint();
+}
+function edgeReady(){ return edgeCfg.on && /^https?:\/\//.test(edgeCfg.url) && !!edgeCfg.key; }
+function refreshEdgeHint(){
+  const el = $("edgeHint"); if(!el) return;
+  if(!edgeCfg.on){
+    el.innerHTML = "当前关闭，例句与释义走上面的系统音色。<br>合成过的句子会存在本机，第二次秒开、离线也能听。";
+    return;
+  }
+  if(!/^https?:\/\//.test(edgeCfg.url) || !edgeCfg.key){
+    el.innerHTML = "还没填地址或令牌，这会儿仍然走系统音色。";
+    return;
+  }
+  el.innerHTML = "已启用：" + escapeHtml(edgeCfg.url) + "<br>英文 " + escapeHtml(edgeCfg.en) + " · 中文 " + escapeHtml(edgeCfg.zh) +
+    "<br>合成过的句子会存在本机，第二次秒开、离线也能听；代理不通会自动退回系统音色。";
+}
+function edgeVoiceFor(lang){ return isZh(lang) ? edgeCfg.zh : edgeCfg.en; }
+/* 0.9 倍速 → "-10%"；按 5% 取整，避免缓存被无数近似语速撑爆 */
+function ratePct(rate){
+  const r = Math.min(2, Math.max(0.5, +rate || 1));
+  const p = Math.round((r - 1) * 100 / 5) * 5;
+  return (p >= 0 ? "+" : "") + p + "%";
+}
+
+/* ---- IndexedDB：句子 → mp3 ---- */
+let ttsDbP = null;
+function ttsDb(){
+  if(ttsDbP) return ttsDbP;
+  ttsDbP = new Promise(resolve => {
+    try{
+      const rq = indexedDB.open("wr_tts", 1);
+      rq.onupgradeneeded = e => {
+        const d = e.target.result;
+        if(!d.objectStoreNames.contains("mp3")) d.createObjectStore("mp3");
+      };
+      rq.onsuccess = e => resolve(e.target.result);
+      rq.onerror = () => resolve(null);
+    }catch(e){ resolve(null); }
+  });
+  return ttsDbP;
+}
+async function ttsCacheGet(k){
+  const db = await ttsDb(); if(!db) return null;
+  return new Promise(resolve => {
+    try{
+      const rq = db.transaction("mp3", "readonly").objectStore("mp3").get(k);
+      rq.onsuccess = () => resolve(rq.result || null);
+      rq.onerror = () => resolve(null);
+    }catch(e){ resolve(null); }
+  });
+}
+async function ttsCachePut(k, blob){
+  const db = await ttsDb(); if(!db) return;
+  try{ db.transaction("mp3", "readwrite").objectStore("mp3").put(blob, k); }catch(e){}
+}
+async function clearTtsCache(){
+  const db = await ttsDb(); if(!db){ toast("本机不支持缓存"); return; }
+  try{
+    db.transaction("mp3", "readwrite").objectStore("mp3").clear();
+    toast("语音缓存已清空");
+  }catch(e){ toast("清空失败：" + e.message); }
+}
+
+/* ---- 播一段 blob：成功 true，失败/超时 false ---- */
+function playBlobOnce(blob, timeoutMs){
+  return new Promise(resolve => {
+    let done = false, timer = null, url = null;
+    try{ url = URL.createObjectURL(blob); }catch(e){ return resolve(false); }
+    const a = new Audio();
+    ttsAudio = a;
+    const fin = ok => {
+      if(done) return;
+      done = true;
+      clearTimeout(timer);
+      try{ a.pause(); }catch(e){}
+      a.onended = null; a.onerror = null;
+      try{ URL.revokeObjectURL(url); }catch(e){}
+      if(ttsAudio === a) ttsAudio = null;
+      resolve(ok);
+    };
+    a.onended = () => fin(true);
+    a.onerror  = () => fin(false);
+    timer = setTimeout(() => fin(false), timeoutMs || 15000);
+    try{
+      a.src = url;
+      const p = a.play();
+      if(p && p.catch) p.catch(() => fin(false));
+    }catch(e){ fin(false); }
+  });
+}
+function cancelTts(){
+  if(ttsAudio){ try{ ttsAudio.pause(); }catch(e){} ttsAudio = null; }
+}
+/* 同时掐断机器音和代理音频 */
+function stopSpeech(){
+  cancelTts();
+  try{ speechSynthesis.cancel(); }catch(e){}
+}
+
+/* ---- 走代理合成并播放；任何问题都返回 false 让上层回退 ---- */
+async function speakEdge(text, lang, rate, timeoutMs){
+  if(!edgeReady()) return false;
+  if(typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  const t = String(text).trim();
+  if(!t || t.length > 400) return false;
+  const voice = edgeVoiceFor(lang), r = ratePct(rate);
+  const key = voice + "|" + r + "|" + t;
+  let blob = await ttsCacheGet(key);
+  if(!blob){
+    const q = edgeCfg.url + "/tts?k=" + encodeURIComponent(edgeCfg.key) +
+              "&v=" + encodeURIComponent(voice) +
+              "&r=" + encodeURIComponent(r) +
+              "&t=" + encodeURIComponent(t);
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const tm = setTimeout(() => { if(ctl) ctl.abort(); }, 9000);
+    try{
+      const resp = await fetch(q, ctl ? { signal: ctl.signal, cache: "no-store" } : { cache: "no-store" });
+      clearTimeout(tm);
+      if(!resp.ok) return false;
+      blob = await resp.blob();
+      if(!blob || blob.size < 800) return false;
+      ttsCachePut(key, blob);
+    }catch(e){ clearTimeout(tm); return false; }
+  }
+  return playBlobOnce(blob, timeoutMs || (3000 + t.length * 300));
+}
+
+/* ---- 测试按钮：英文 + 中文各一句，报告耗时 ---- */
+async function testEdge(){
+  saveEdgeCfg();
+  if(!edgeReady()){ toast("先填地址和令牌，再打开开关"); return; }
+  stopSpeech();
+  const en = "Neural voice is online.";
+  const zh = "神经网络语音已接通。";
+  const cached = !!(await ttsCacheGet(edgeVoiceFor("en-US") + "|+0%|" + en));
+  const t0 = Date.now();
+  const okEn = await speakEdge(en, "en-US", 1, 15000);
+  if(!okEn){ toast("连不上代理：检查地址、令牌、证书是否有效"); return; }
+  const ms = Date.now() - t0;
+  await speakEdge(zh, "zh-CN", 1, 15000);
+  toast((cached ? "缓存命中 " : "合成完成 ") + ms + "ms（英文）");
 }
 
 /* ---- 26 个字母的真人发音：站点内同源音频，节奏才能精确控制 ---- */
@@ -1650,7 +1867,7 @@ function readList(){
 
 function stopRead(){
   gen++;
-  try{ speechSynthesis.cancel(); }catch(e){}
+  stopSpeech();
   playing = false; paused = false;
   releaseWakeLock();
   highlight(-1);
@@ -1660,7 +1877,7 @@ function stageTogglePause(){
   if(!playing) return;
   if(!paused){
     gen++;
-    try{ speechSynthesis.cancel(); }catch(e){}
+  stopSpeech();
     paused = true;
     $("stagePauseBtn").innerText = "▶ 继续";
   }else{
@@ -1700,7 +1917,7 @@ async function speakSingle(w){
   if(!w) return;
   if(playing){ toast("正在整表朗读，先点停止"); return; }
   const my = ++singleGen;
-  try{ speechSynthesis.cancel(); }catch(e){}
+  stopSpeech();
   await playWordOnce(w, parseFloat(rateCtrl.value));
   if(my !== singleGen) return;
   const exs = exList(w);
@@ -2398,6 +2615,14 @@ function init(){
     speechSynthesis.onvoiceschanged = () => reloadVoices(false);
     setTimeout(() => reloadVoices(false), 800);
   }
+
+  /* 神经网络语音代理设置 */
+  loadEdgeCfg();
+  ["edgeOn","edgeUrl","edgeKey","edgeVoiceEn","edgeVoiceZh"].forEach(id => {
+    const el = $(id); if(el) el.onchange = () => saveEdgeCfg();
+  });
+  const eu = $("edgeUrl"); if(eu) eu.onblur = () => saveEdgeCfg();
+  const ek = $("edgeKey"); if(ek) ek.onblur = () => saveEdgeCfg();
   setTimeout(warmLetters, 2500);   /* 后台预热 26 个字母音，拼读才打得准节奏 */
 
   if(cloudReady()){
