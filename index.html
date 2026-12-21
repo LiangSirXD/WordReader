@@ -277,6 +277,7 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
   <div class="brand">
     <h1>📘 单词朗读</h1>
     <span class="tag" id="brandTag">本机</span>
+    <span class="tag" id="profTag" style="cursor:pointer;margin-left:6px" onclick="gotoProfile()" title="点我管理与切换档案">档案</span>
   </div>
   <nav class="tabs" id="tabs">
     <button data-tab="lib" class="on">朗读列表管理</button>
@@ -346,6 +347,22 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 
 <!-- ============ Tab 4：设置 ============ -->
 <section class="panel" id="panel-set">
+  <div class="card" id="profileCard">
+    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">👥 档案（一套词库 = 一个档案）</h3>
+    <div class="row" style="margin:0 0 10px">
+      <label style="min-width:70px">当前档案</label>
+      <select id="profileSel" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff"></select>
+    </div>
+    <div class="btn-group">
+      <button onclick="profNew()"><b>新建档案</b><span>给一个学生开一套独立的词库与同步码</span></button>
+      <button onclick="profRename()"><b>改名</b><span>只改显示名，不动数据</span></button>
+      <button onclick="profBindCode()"><b>绑定 / 更换同步码</b><span>把档案接到云端某一份数据</span></button>
+      <button class="warn" onclick="profDelete()"><b>删除档案</b><span>只删本机存档，云端数据不动</span></button>
+    </div>
+    <p class="hint">切换档案＝整套换库：词表、分割、例句、学习记录、同步码一起换。<br>
+    切换前会自动把当前档案上传云端并在本机存档，<b>切错了再切回来即可</b>。</p>
+  </div>
+
   <div class="card">
     <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">☁️ 云同步</h3>
     <div class="sync-line" id="syncStatus">正在读取…</div>
@@ -907,6 +924,183 @@ function applyState(s, opt){
   writeLocal(opt.dirty === false ? false : true);
   render();
   return true;
+}
+
+/* ============================================================
+   多档案（账号）
+   ------------------------------------------------------------
+   设计原则：**老代码一条都不改**
+   · 那 8 个老的 localStorage 键，仍然是“当前档案”的实时数据，
+     所有老函数（render/save/applyState/云同步）照旧按老键读写。
+   · 每个档案的整套快照另存一份在 wr_profile_data_<id>。
+   · 切换 = 存档当前 → 换入目标 → 换同步码 → 拉云端。
+   这样即使这个功能出问题，删掉档案索引也不影响原有数据。
+   ============================================================ */
+const PROF_KEY = "wr_profiles", ACTIVE_KEY = "wr_active", PDATA_KEY = "wr_profile_data_";
+
+function profLoad(){
+  try{ return JSON.parse(localStorage.getItem(PROF_KEY) || "[]"); }catch(e){ return []; }
+}
+function profSave(list){ localStorage.setItem(PROF_KEY, JSON.stringify(list)); }
+function profActiveId(){ return localStorage.getItem(ACTIVE_KEY) || ""; }
+function profSetActive(id){ localStorage.setItem(ACTIVE_KEY, id); }
+function profNewId(){ return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+function profCurrent(){ return profLoad().find(p => p.id === profActiveId()) || null; }
+function profEmptyState(){
+  return {
+    app: APP_SIG, version: 3, savedAt: new Date().toISOString(),
+    masterWords: [], readWords: [], phoneticMap: {}, examples: {},
+    alignOverride: {}, phonOverride: {}, means: {}, settings: collectSettings()
+  };
+}
+function profRender(){
+  const list = profLoad(), cur = profCurrent();
+  const sel = $("profileSel");
+  if(sel){
+    sel.innerHTML = list.map(p =>
+      '<option value="' + p.id + '">' + escapeHtml(p.name) +
+      (p.code ? "（" + escapeHtml(p.code.slice(0, 10)) + "…）" : "（未绑码）") + '</option>').join("");
+    if(cur) sel.value = cur.id;
+    if(!sel.__bound){
+      sel.addEventListener("change", () => profSwitch(sel.value));
+      sel.__bound = true;
+    }
+  }
+  const tag = $("profTag");
+  if(tag) tag.innerText = "档案：" + (cur ? cur.name : "未设置");
+}
+/* 首次启动时建出“当前数据就是第一个档案”，老用户不会丢数据 */
+function profInit(){
+  let list = profLoad();
+  if(!list.length){
+    const id = "p-main";
+    list = [{ id, name: "我的词库", code: cfg.code || "", createdAt: Date.now() }];
+    profSave(list); profSetActive(id);
+  }
+  if(!list.some(p => p.id === profActiveId())) profSetActive(list[0].id);
+  /* 老用户升级：档案没码但当前有码（或反过来），两边对齐 */
+  const cur = list.find(p => p.id === profActiveId());
+  if(cur){
+    if(!cur.code && cfg.code){ cur.code = cfg.code; profSave(list); }
+    else if(cur.code && !cfg.code){ cfg.code = cur.code; localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+  }
+  profRender();
+}
+function gotoProfile(){
+  const btn = document.querySelector('#tabs button[data-tab="set"]');
+  if(btn) btn.click();
+  const el = $("profileCard");
+  if(el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+/* 切换档案：当前存档 → 换入目标 → 换码 → 拉云端 */
+async function profSwitch(id){
+  if(!id || id === profActiveId()) return;
+  const list = profLoad();
+  const cur  = list.find(p => p.id === profActiveId());
+  const next = list.find(p => p.id === id);
+  if(!next){ profRender(); return; }
+
+  const tag = $("profTag"); if(tag) tag.innerText = "档案：切换中…";
+  try{ stopRead(); }catch(e){}
+  try{ stopSpeech(); }catch(e){}
+
+  /* ① 存当前档案；有未上传改动就先推上去，避免丢 */
+  if(cur){
+    localStorage.setItem(PDATA_KEY + cur.id, JSON.stringify(collectState()));
+    if(cloudReady() && cfg.code && meta.dirty){ try{ await pushCloud(false); }catch(e){} }
+  }
+
+  /* ② 换入目标档案（没有存档就是全新空库） */
+  const raw = localStorage.getItem(PDATA_KEY + next.id);
+  let snap = profEmptyState();
+  if(raw){ try{ snap = JSON.parse(raw); }catch(e){} }
+  applyState(snap, { dirty: false, skipBackup: true });
+
+  /* ③ 换同步码 */
+  cfg.code = next.code || "";
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  meta.dirty = false; meta.updatedAt = Date.now(); meta.cloudAt = 0;
+  localStorage.setItem(META_KEY, JSON.stringify(meta));
+  profSetActive(next.id);
+  profRender();
+
+  /* ④ 这个档案有码就以云端为准 */
+  if(cfg.code){
+    try{
+      const row = await fetchCloud();
+      if(row && row.payload){
+        applyState(row.payload, { dirty: false, skipBackup: true });
+        meta.cloudAt = new Date(row.updated_at).getTime();
+        meta.updatedAt = meta.cloudAt;
+        meta.dirty = false;
+        localStorage.setItem(META_KEY, JSON.stringify(meta));
+      }else{
+        await pushCloud(false);      /* 云端还是空的，把本档案写进去 */
+      }
+    }catch(e){ toast("云端拉取失败，先用本机存档"); }
+  }
+  try{ loadMeans(); }catch(e){}
+  refreshStatus();
+  toast("已切换到「" + next.name + "」");
+}
+function profNew(){
+  const name = prompt("新档案的名字（比如学生姓名）");
+  if(!name || !name.trim()) return;
+  const list = profLoad();
+  const id = profNewId();
+  list.push({ id, name: name.trim().slice(0, 20), code: "", createdAt: Date.now() });
+  profSave(list);
+  profRender();
+  profSwitch(id);
+}
+function profRename(){
+  const cur = profCurrent(); if(!cur){ toast("没有当前档案"); return; }
+  const name = prompt("档案新名字", cur.name);
+  if(!name || !name.trim()) return;
+  const list = profLoad();
+  const p = list.find(x => x.id === cur.id);
+  if(p){ p.name = name.trim().slice(0, 20); profSave(list); profRender(); }
+}
+async function profBindCode(){
+  const cur = profCurrent(); if(!cur){ toast("没有当前档案"); return; }
+  const v = prompt("这个档案对应的云同步码\n（留空 = 只用本机，不接云端）\n当前：" + (cur.code || "未绑定"), cur.code || "");
+  if(v === null) return;
+  const code = v.trim();
+  if(code && !/^[A-Za-z0-9_-]{6,40}$/.test(code)){ toast("同步码格式不对"); return; }
+  const list = profLoad();
+  const p = list.find(x => x.id === cur.id);
+  if(!p) return;
+  p.code = code; profSave(list);
+  cfg.code = code; cfg.url = DEFAULTS.url; cfg.key = DEFAULTS.key;
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  meta.dirty = false; meta.cloudAt = 0;
+  localStorage.setItem(META_KEY, JSON.stringify(meta));
+  profRender(); refreshStatus("同步码已更换");
+  if(!code) return;
+  try{
+    const row = await fetchCloud();
+    if(row && row.payload){
+      applyState(row.payload, { dirty: false, skipBackup: true });
+      meta.cloudAt = Date.now(); meta.dirty = false;
+      localStorage.setItem(META_KEY, JSON.stringify(meta));
+      try{ loadMeans(); }catch(e){}
+      toast("已载入云端数据");
+    }else{
+      meta.dirty = true; localStorage.setItem(META_KEY, JSON.stringify(meta));
+      toast("云端还没有这份数据，本机内容会在下次上传时写进去");
+    }
+  }catch(e){ toast("拉取失败，检查网络或同步码"); }
+  refreshStatus();
+}
+function profDelete(){
+  const list = profLoad(), cur = profCurrent();
+  if(!cur) return;
+  if(list.length <= 1){ toast("至少要留一个档案"); return; }
+  if(!confirm("删除本机档案「" + cur.name + "」？\n\n只删本机的这份存档和它的本地数据；\n云端那份不动，凭同步码以后还能接回来。")) return;
+  localStorage.removeItem(PDATA_KEY + cur.id);
+  profSave(list.filter(p => p.id !== cur.id));
+  /* 故意不先改 active：让 profSwitch 认为“当前档案已不存在”，跳过存档直接换入 */
+  profSwitch(profLoad()[0].id);
 }
 
 /* ============================================================
@@ -2840,6 +3034,7 @@ function init(){
 
   $("wordInput").addEventListener("keydown", ev => { if(ev.key === "Enter") addToMaster(); });
 
+  profInit();                     /* 档案索引：首次自动把当前数据认成一个档案 */
   refreshStatus();
   render();
   loadMeans();
