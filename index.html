@@ -1108,8 +1108,11 @@ async function profBindCode(){
       try{ loadMeans(); }catch(e){}
       toast("已载入云端数据");
     }else{
+      /* 云端还没有这个码：立刻把本机这份整包写上去，手机端才能马上取到 */
+      toast("云端还没有这个码，正在上传本机数据…");
       meta.dirty = true; localStorage.setItem(META_KEY, JSON.stringify(meta));
-      toast("云端还没有这份数据，本机内容会在下次上传时写进去");
+      const ok = await pushCloud(false);
+      toast(ok ? "✅ 已上传，手机用这个码即可取回" : "⚠️ 上传失败，检查网络后再绑一次");
     }
   }catch(e){ toast("拉取失败，检查网络或同步码"); }
   refreshStatus();
