@@ -370,19 +370,27 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 <!-- ============ Tab 4：设置 ============ -->
 <section class="panel" id="panel-set">
   <div class="card" id="profileCard">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">👥 档案（一套词库 = 一个档案）</h3>
+    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">👥 账号 <span class="tag" id="roleChip" style="margin-left:6px">学员</span></h3>
     <div class="row" style="margin:0 0 10px">
-      <label style="min-width:70px">当前档案</label>
+      <label style="min-width:70px">当前账号</label>
       <select id="profileSel" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff"></select>
     </div>
-    <div class="btn-group">
-      <button onclick="profNew()"><b>新建档案</b><span>给一个学生开一套独立的词库与同步码</span></button>
-      <button onclick="profRename()"><b>改名</b><span>只改显示名，不动数据</span></button>
-      <button onclick="profBindCode()"><b>绑定 / 更换同步码</b><span>把档案接到云端某一份数据</span></button>
-      <button class="warn" onclick="profDelete()"><b>删除档案</b><span>只删本机存档，云端数据不动</span></button>
+    <div class="row" style="margin:0 0 10px">
+      <label style="min-width:70px">同步码</label>
+      <code id="codeMask" style="flex:1;min-width:0;padding:8px 10px;background:#f2f4f7;border:1px solid var(--line);border-radius:8px;font-size:13.5px;letter-spacing:.3px">—</code>
+      <button class="plain" id="eyeBtn" style="padding:8px 12px" onclick="toggleCodeShow()" title="显示 / 隐藏同步码">👁</button>
     </div>
-    <p class="hint">切换档案＝整套换库：词表、分割、例句、学习记录、同步码一起换。<br>
-    切换前会自动把当前档案上传云端并在本机存档，<b>切错了再切回来即可</b>。</p>
+    <div class="btn-group">
+      <button id="btnUnlock" onclick="toggleManage()"><b>管理口令</b><span>老师 / 管理员视角需要口令</span></button>
+      <button id="btnRole" onclick="profSetRole()"><b>设定身份</b><span>学员 / 老师 / 管理员</span></button>
+      <button id="btnNew" onclick="profNew()"><b>新建学员账号</b><span>给一个学生开一套独立的词库与同步码</span></button>
+      <button id="btnRename" onclick="profRename()"><b>改名</b><span>只改显示名，不动数据</span></button>
+      <button id="btnBind" onclick="profBindCode()"><b>绑定 / 更换同步码</b><span>把账号接到云端某一份数据</span></button>
+      <button class="warn" id="btnDel" onclick="profDelete()"><b>删除账号</b><span>只删本机存档，云端数据不动</span></button>
+    </div>
+    <p class="hint">切换账号＝整套换库：词表、分割、例句、学习记录、同步码一起换。<br>
+    切换前会自动把当前账号上传云端并在本机存档，<b>切错了再切回来即可</b>。<br>
+    同步码相当于密码，默认遮起来，点 👁 才看得见；学员只能看到自己这一个账号。</p>
   </div>
 
   <div class="card">
@@ -902,6 +910,7 @@ function collectState(){
     phonOverride: phonOverride,
     means: means,
     study: study,                    /* 学习档案：老版本读到会忽略，不影响兼容 */
+    prof: { name: (profCurrent() || {}).name || "", role: profRole(profCurrent()) },
     settings: collectSettings()
   };
 }
@@ -974,6 +983,63 @@ function profActiveId(){ return localStorage.getItem(ACTIVE_KEY) || ""; }
 function profSetActive(id){ localStorage.setItem(ACTIVE_KEY, id); }
 function profNewId(){ return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
 function profCurrent(){ return profLoad().find(p => p.id === profActiveId()) || null; }
+
+/* ---------- 角色：学员 / 老师 / 管理员 ----------
+   口令只在本机，不写进云端；解锁状态放 sessionStorage，刷新还在、关窗口就失效。 */
+const ADMIN_PW_KEY = "wr_admin_pw", UNLOCK_KEY = "wr_admin_unlocked";
+let adminUnlocked = false;
+try{ adminUnlocked = sessionStorage.getItem(UNLOCK_KEY) === "1"; }catch(e){}
+const ROLE_NAME = { admin: "管理员", teacher: "老师", student: "学员" };
+const ROLE_KEY  = { "1": "student", "2": "teacher", "3": "admin",
+                    "学员": "student", "学生": "student", "老师": "teacher", "教师": "teacher", "管理员": "admin" };
+function profRole(p){ const r = (p && p.role) || "student"; return ROLE_NAME[r] ? r : "student"; }
+function isManager(){ return adminUnlocked; }
+function maskCode(code){ return code ? code.slice(0, 4) + "••••••" + code.slice(-2) : "未绑定"; }
+function toggleManage(){
+  if(adminUnlocked){
+    adminUnlocked = false;
+    try{ sessionStorage.removeItem(UNLOCK_KEY); }catch(e){}
+    profRender(); toast("已锁定，回到学员视角");
+    return;
+  }
+  let pw = "";
+  try{ pw = localStorage.getItem(ADMIN_PW_KEY) || ""; }catch(e){}
+  if(!pw){
+    const a = prompt("先设一个 6 位数字的管理口令（老师 / 管理员视角用，记牢）");
+    if(a === null) return;
+    const t = a.trim();
+    if(!/^\d{6}$/.test(t)){ toast("口令必须是 6 位数字"); return; }
+    const b = prompt("再输一次确认");
+    if(b === null) return;
+    if(b.trim() !== t){ toast("两次不一致，没设成"); return; }
+    localStorage.setItem(ADMIN_PW_KEY, t);
+  }else{
+    const a = prompt("输入管理口令");
+    if(a === null) return;
+    if(a.trim() !== pw){ toast("口令不对"); return; }
+  }
+  adminUnlocked = true;
+  try{ sessionStorage.setItem(UNLOCK_KEY, "1"); }catch(e){}
+  profRender(); toast("已进入管理视角");
+}
+function toggleCodeShow(){
+  const cur = profCurrent(); if(!cur) return;
+  const list = profLoad(), p = list.find(x => x.id === cur.id); if(!p) return;
+  p.codeShown = !p.codeShown;
+  profSave(list); profRender();
+}
+function profSetRole(){
+  if(!isManager()){ toast("先在「管理口令」里解锁"); return; }
+  const cur = profCurrent(); if(!cur) return;
+  const v = prompt("把这个账号设成哪种身份？\n1 = 学员\n2 = 老师\n3 = 管理员\n\n当前：" + ROLE_NAME[profRole(cur)], "1");
+  if(v === null) return;
+  const role = ROLE_KEY[v.trim()];
+  if(!role){ toast("输 1 / 2 / 3，或者直接写身份名"); return; }
+  const list = profLoad(), p = list.find(x => x.id === cur.id);
+  if(!p) return;
+  p.role = role; profSave(list); profRender();
+  toast("「" + p.name + "」现在是" + ROLE_NAME[role]);
+}
 function profEmptyState(){
   return {
     app: APP_SIG, version: 3, savedAt: new Date().toISOString(),
@@ -983,30 +1049,55 @@ function profEmptyState(){
   };
 }
 function profRender(){
-  const list = profLoad(), cur = profCurrent();
+  const all = profLoad(), cur = profCurrent();
+  const mgr = isManager();
+  /* 学员只看得到自己这一条；解锁后看全部 */
+  const list = mgr ? all : (cur ? [cur] : all.slice(0, 1));
   const sel = $("profileSel");
   if(sel){
     sel.innerHTML = list.map(p =>
-      '<option value="' + p.id + '">' + escapeHtml(p.name) +
-      (p.code ? "（" + escapeHtml(p.code.slice(0, 10)) + "…）" : "（未绑码）") + '</option>').join("");
+      '<option value="' + p.id + '">' + escapeHtml(p.name) + " · " + ROLE_NAME[profRole(p)] +
+      (p.code ? "（" + maskCode(p.code) + "）" : "（未绑码）") + '</option>').join("");
     if(cur) sel.value = cur.id;
     if(!sel.__bound){
       sel.addEventListener("change", () => profSwitch(sel.value));
       sel.__bound = true;
     }
   }
+  /* 身份徽标 + 顶栏 */
+  const chip = $("roleChip");
+  if(chip) chip.innerText = cur ? ROLE_NAME[profRole(cur)] : "—";
   const tag = $("profTag");
-  if(tag) tag.innerText = "档案：" + (cur ? cur.name : "未设置");
+  if(tag) tag.innerText = "档案：" + (cur ? cur.name : "未设置") + (cur ? " · " + ROLE_NAME[profRole(cur)] : "");
+  /* 同步码：默认遮起来，点 👁 才明文 */
+  const cm = $("codeMask");
+  if(cm){ const c = cur ? cur.code : ""; cm.innerText = !c ? "未绑定" : (cur.codeShown ? c : maskCode(c)); }
+  const eye = $("eyeBtn");
+  if(eye) eye.innerText = (cur && cur.codeShown) ? "🙈" : "👁";
+  /* 只有解锁后才给建号 / 删号 / 改身份的入口 */
+  ["btnNew", "btnDel", "btnRole"].forEach(id => { const b = $(id); if(b) b.style.display = mgr ? "" : "none"; });
+  const ub = $("btnUnlock");
+  if(ub) ub.innerHTML = mgr
+    ? "<b>锁定管理</b><span>回到学员视角（不动数据）</span>"
+    : "<b>管理口令</b><span>老师 / 管理员视角需要口令</span>";
 }
 /* 首次启动时建出“当前数据就是第一个档案”，老用户不会丢数据 */
 function profInit(){
   let list = profLoad();
   if(!list.length){
     const id = "p-main";
-    list = [{ id, name: "我的词库", code: cfg.code || "", createdAt: Date.now() }];
+    list = [{ id, name: "我的词库", code: cfg.code || "", role: "admin", codeShown: false, createdAt: Date.now() }];
     profSave(list); profSetActive(id);
   }
   if(!list.some(p => p.id === profActiveId())) profSetActive(list[0].id);
+  /* 老档案升级：补 role / codeShown。当前档案算管理员，其余算学员；只有一个档案时就是管理员 */
+  let changed = false;
+  const actId = profActiveId();
+  list.forEach(p => {
+    if(!ROLE_NAME[p.role]){ p.role = (p.id === actId || list.length === 1) ? "admin" : "student"; changed = true; }
+    if(typeof p.codeShown !== "boolean"){ p.codeShown = false; changed = true; }
+  });
+  if(changed) profSave(list);
   /* 老用户升级：档案没码但当前有码（或反过来），两边对齐 */
   const cur = list.find(p => p.id === profActiveId());
   if(cur){
@@ -1024,6 +1115,7 @@ function gotoProfile(){
 /* 切换档案：当前存档 → 换入目标 → 换码 → 拉云端 */
 async function profSwitch(id){
   if(!id || id === profActiveId()) return;
+  if(!isManager()){ toast("学员只能用自己的账号"); profRender(); return; }
   const list = profLoad();
   const cur  = list.find(p => p.id === profActiveId());
   const next = list.find(p => p.id === id);
@@ -1073,11 +1165,12 @@ async function profSwitch(id){
   toast("已切换到「" + next.name + "」");
 }
 function profNew(){
-  const name = prompt("新档案的名字（比如学生姓名）");
+  if(!isManager()){ toast("先在「管理口令」里解锁"); return; }
+  const name = prompt("新账号的名字（比如学生姓名）");
   if(!name || !name.trim()) return;
   const list = profLoad();
   const id = profNewId();
-  list.push({ id, name: name.trim().slice(0, 20), code: "", createdAt: Date.now() });
+  list.push({ id, name: name.trim().slice(0, 20), code: "", role: "student", codeShown: false, createdAt: Date.now() });
   profSave(list);
   profRender();
   profSwitch(id);
@@ -1125,6 +1218,7 @@ async function profBindCode(){
   refreshStatus();
 }
 function profDelete(){
+  if(!isManager()){ toast("先在「管理口令」里解锁"); return; }
   const list = profLoad(), cur = profCurrent();
   if(!cur) return;
   if(list.length <= 1){ toast("至少要留一个档案"); return; }
@@ -2866,7 +2960,9 @@ function refreshStatus(extra){
     tag.innerText = "本机";
     return;
   }
-  el.innerText = "当前同步码：" + cfg.code +
+  const cur = profCurrent();
+  el.innerText = "当前同步码：" + ((cur && cur.codeShown) ? cfg.code : maskCode(cfg.code)) +
+    (cur ? "（点设置页 👁 可显示全部）" : "") +
     "\n\n本机改动：" + fmt(meta.updatedAt) +
     "\n云端上次：" + fmt(meta.cloudAt) +
     "\n状态：" + (extra || (meta.dirty ? "有未上传的改动，稍后自动上传" : "已同步"));
