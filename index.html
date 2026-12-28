@@ -380,6 +380,11 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
       <code id="codeMask" style="flex:1;min-width:0;padding:8px 10px;background:#f2f4f7;border:1px solid var(--line);border-radius:8px;font-size:13.5px;letter-spacing:.3px">—</code>
       <button class="plain" id="eyeBtn" style="padding:8px 12px" onclick="toggleCodeShow()" title="显示 / 隐藏同步码">👁</button>
     </div>
+    <div class="row" id="dirRow" style="margin:0 0 10px">
+      <label style="min-width:70px">账号总册</label>
+      <span id="dirStatus" class="hint" style="flex:1;min-width:0;margin:0">未同步</span>
+      <button class="plain" style="padding:8px 12px" onclick="dirSync(true)">同步</button>
+    </div>
     <div class="btn-group">
       <button id="btnUnlock" onclick="toggleManage()"><b>管理口令</b><span>老师 / 管理员视角需要口令</span></button>
       <button id="btnRole" onclick="profSetRole()"><b>设定身份</b><span>学员 / 老师 / 管理员</span></button>
@@ -1021,6 +1026,7 @@ function toggleManage(){
   adminUnlocked = true;
   try{ sessionStorage.setItem(UNLOCK_KEY, "1"); }catch(e){}
   profRender(); toast("已进入管理视角");
+  try{ dirSync(false); }catch(e){}
 }
 function toggleCodeShow(){
   const cur = profCurrent(); if(!cur) return;
@@ -1037,7 +1043,7 @@ function profSetRole(){
   if(!role){ toast("输 1 / 2 / 3，或者直接写身份名"); return; }
   const list = profLoad(), p = list.find(x => x.id === cur.id);
   if(!p) return;
-  p.role = role; profSave(list); profRender();
+  p.role = role; profSave(list); profRender(); dirPushSoon();
   toast("「" + p.name + "」现在是" + ROLE_NAME[role]);
 }
 function profEmptyState(){
@@ -1076,6 +1082,7 @@ function profRender(){
   if(eye) eye.innerText = (cur && cur.codeShown) ? "🙈" : "👁";
   /* 只有解锁后才给建号 / 删号 / 改身份的入口 */
   ["btnNew", "btnDel", "btnRole"].forEach(id => { const b = $(id); if(b) b.style.display = mgr ? "" : "none"; });
+  const dr = $("dirRow"); if(dr) dr.style.display = mgr ? "" : "none";
   const ub = $("btnUnlock");
   if(ub) ub.innerHTML = mgr
     ? "<b>锁定管理</b><span>回到学员视角（不动数据）</span>"
@@ -1172,7 +1179,7 @@ function profNew(){
   const id = profNewId();
   list.push({ id, name: name.trim().slice(0, 20), code: "", role: "student", codeShown: false, createdAt: Date.now() });
   profSave(list);
-  profRender();
+  profRender(); dirPushSoon();
   profSwitch(id);
 }
 function profRename(){
@@ -1181,7 +1188,7 @@ function profRename(){
   if(!name || !name.trim()) return;
   const list = profLoad();
   const p = list.find(x => x.id === cur.id);
-  if(p){ p.name = name.trim().slice(0, 20); profSave(list); profRender(); }
+  if(p){ p.name = name.trim().slice(0, 20); profSave(list); profRender(); dirPushSoon(); }
 }
 async function profBindCode(){
   const cur = profCurrent(); if(!cur){ toast("没有当前档案"); return; }
@@ -1192,7 +1199,7 @@ async function profBindCode(){
   const list = profLoad();
   const p = list.find(x => x.id === cur.id);
   if(!p) return;
-  p.code = code; profSave(list);
+  p.code = code; profSave(list); dirPushSoon();
   cfg.code = code; cfg.url = DEFAULTS.url; cfg.key = DEFAULTS.key;
   localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
   meta.dirty = false; meta.cloudAt = 0;
@@ -1203,6 +1210,7 @@ async function profBindCode(){
     const row = await fetchCloud();
     if(row && row.payload){
       applyState(row.payload, { dirty: false, skipBackup: true, resetStudy: true });
+      adoptProfRole(row.payload);
       meta.cloudAt = Date.now(); meta.dirty = false;
       localStorage.setItem(META_KEY, JSON.stringify(meta));
       try{ loadMeans(); }catch(e){}
@@ -1225,6 +1233,7 @@ function profDelete(){
   if(!confirm("删除本机档案「" + cur.name + "」？\n\n只删本机的这份存档和它的本地数据；\n云端那份不动，凭同步码以后还能接回来。")) return;
   localStorage.removeItem(PDATA_KEY + cur.id);
   profSave(list.filter(p => p.id !== cur.id));
+  dirPushSoon();
   /* 故意不先改 active：让 profSwitch 认为“当前档案已不存在”，跳过存档直接换入 */
   profSwitch(profLoad()[0].id);
 }
@@ -2977,7 +2986,12 @@ function schedulePush(){
 
 async function pushCloud(manual){
   if(!cloudReady()){ if(manual) toast("先填同步码"); return null; }
-  const payload = collectState();
+  /* 先拉云端再合再写：本机与云端都不丢东西，尤其不丢学习进度 */
+  let remote = null;
+  try{ remote = await fetchCloud(); }catch(e){}
+  const local = collectState();
+  local.savedBy = adminUnlocked ? "teacher" : "student";
+  const payload = (remote && remote.payload) ? mergePayload(remote.payload, local) : local;
   const row = [{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }];
   try{
     const r = await fetch(apiBase(), {
@@ -2991,7 +3005,12 @@ async function pushCloud(manual){
     meta.cloudAt = Date.now();
     localStorage.setItem(META_KEY, JSON.stringify(meta));
     localStorage.setItem("wr_cloud_backup", JSON.stringify(payload));
-    refreshStatus("✅ 已上传 " + fmt(meta.cloudAt));
+    /* 合并进来的内容要落到界面上；正在朗读时先不动，避免打断当前词 */
+    if(stateKey(payload) !== stateKey(local) && !playing){
+      applyState(payload, { dirty: false, skipBackup: true });
+      try{ loadMeans(); }catch(e){}
+    }
+    refreshStatus("✅ 已上传 " + fmt(meta.cloudAt) + (stateKey(payload) !== stateKey(local) ? "（已合并云端改动）" : ""));
     if(manual) toast("已上传到云端");
     return true;
   }catch(err){
@@ -2999,6 +3018,144 @@ async function pushCloud(manual){
     if(manual) toast("上传失败，检查地址 / key / 表");
     return false;
   }
+}
+
+/* ---------- 并集合并 ----------
+   谁说了算：本机是老师/管理员 → 本机优先；
+             本机是学员而云端那份是老师/管理员 → 云端优先（老师备课的成果压过学生）；
+             都不是 → 本机优先（后写赢，但只赢冲突的那一项）。
+   永远本机优先的：study（会/不会、读音次数）、settings（语速这类设备相关的）。 */
+function stateKey(s){
+  const c = Object.assign({}, s); delete c.savedAt; delete c.savedBy;
+  return JSON.stringify(c);
+}
+function payloadRole(p){ return (p && p.prof && p.prof.role) || ""; }
+/* 谁是权威：看“谁最后写的”。本地是老师/管理员 → 本机；只有云端是老师写的 → 云端；
+   双方都不是老师（学生对学生）→ 本机优先，只赢冲突项 */
+function bossIsLocal(remote, local){
+  /* 新 payload 带 savedBy：谁最后是在老师/管理员视角下写的，谁说了算 */
+  if(local.savedBy === "teacher") return true;
+  if(remote.savedBy === "teacher") return false;
+  /* 老 payload 没有 savedBy：退回看账号身份 */
+  const lr = ["teacher", "admin"].includes(payloadRole(local));
+  const rr = ["teacher", "admin"].includes(payloadRole(remote));
+  return lr || !rr;
+}
+function mergePayload(remote, local){
+  if(!remote || remote.app !== APP_SIG) return local;
+  const isLocalBoss = bossIsLocal(remote, local);
+  const boss  = isLocalBoss ? local : remote;
+  const other = isLocalBoss ? remote : local;
+  const out = JSON.parse(JSON.stringify(local));
+  const uni = (a, b) => {
+    const seen = new Set(), arr = [];
+    ([]).concat(a || [], b || []).forEach(w => {
+      const k = String(w);
+      if(k && !seen.has(k)){ seen.add(k); arr.push(w); }
+    });
+    return arr;
+  };
+  out.masterWords = uni(boss.masterWords, other.masterWords);
+  out.readWords   = uni(boss.readWords, other.readWords);
+  ["phoneticMap", "means", "phonOverride", "alignOverride"].forEach(k => {
+    const o = {}, so = other[k] || {}, bo = boss[k] || {};
+    Object.keys(so).forEach(x => { o[x] = so[x]; });
+    Object.keys(bo).forEach(x => { o[x] = bo[x]; });
+    out[k] = o;
+  });
+  /* 例句：按 en 去重合并，权威方在前，学生自己加的那几条也留得住 */
+  const ex = {};
+  const keys = new Set(Object.keys(boss.examples || {}).concat(Object.keys(other.examples || {})));
+  keys.forEach(w => {
+    const bo = (boss.examples || {})[w] || [], so = (other.examples || {})[w] || [];
+    const seen = new Set(), arr = [];
+    bo.concat(so).forEach(e => {
+      const k = ((e && e.en) || "").trim();
+      if(!k || seen.has(k)) return;
+      seen.add(k); arr.push(e);
+    });
+    if(arr.length) ex[w] = arr;
+  });
+  out.examples = ex;
+  out.study = local.study || {};
+  out.settings = local.settings;
+  out.prof = local.prof || remote.prof;
+  return out;
+}
+
+/* ---------- 云端账号总册：老 20 个学生不用重新收码 ---------- */
+const DIR_CODE = "wr-acct-main";
+async function dirFetch(){
+  const url = apiBase() + "?code=eq." + encodeURIComponent(DIR_CODE) + "&select=payload,updated_at";
+  const r = await fetch(url, { headers: hdrs() });
+  if(!r.ok) throw new Error(await r.text());
+  const rows = await r.json();
+  return rows && rows.length ? rows[0] : null;
+}
+function dirPack(){
+  return { kind: "wr-dir", version: 1, savedAt: new Date().toISOString(),
+    accounts: profLoad().map(p => ({ name: p.name, code: p.code || "", role: profRole(p) })) };
+}
+async function dirPush(){
+  if(!isManager() || !cfg.url || !cfg.key) return false;
+  try{
+    const r = await fetch(apiBase(), {
+      method: "POST",
+      headers: Object.assign(hdrs(), { "Prefer": "resolution=merge-duplicates,return=minimal" }),
+      body: JSON.stringify([{ code: DIR_CODE, payload: dirPack(), updated_at: new Date().toISOString() }])
+    });
+    if(!r.ok) throw new Error(await r.text());
+    const el = $("dirStatus"); if(el) el.innerText = "✅ 已上传 " + profLoad().length + " 个账号 · " + fmt(Date.now());
+    return true;
+  }catch(e){
+    const el = $("dirStatus"); if(el) el.innerText = "⚠️ 总册上传失败：" + String(e.message || e).slice(0, 40);
+    return false;
+  }
+}
+let dirTimer = null;
+function dirPushSoon(){
+  if(!isManager()) return;
+  clearTimeout(dirTimer);
+  dirTimer = setTimeout(() => dirPush(), 1200);
+}
+async function dirSync(manual){
+  if(!isManager()){ if(manual) toast("先解锁管理"); return; }
+  if(!cfg.url || !cfg.key){ if(manual) toast("先完成云同步设置"); return; }
+  try{
+    const row = await dirFetch();
+    let added = 0;
+    if(row && row.payload && Array.isArray(row.payload.accounts)){
+      const list = profLoad();
+      const have = new Set(list.map(p => p.code).filter(Boolean));
+      row.payload.accounts.forEach(a => {
+        const code = (a.code || "").trim();
+        if(!code || have.has(code)) return;
+        /* 本机有同名未绑码的档案（比如刚建还没绑），直接把码填进去，不重复建 */
+        const blank = list.find(p => !p.code && p.name === a.name);
+        if(blank){ blank.code = code; if(ROLE_NAME[a.role]) blank.role = a.role; have.add(code); added++; return; }
+        list.push({ id: profNewId(), name: (a.name || "未命名").slice(0, 20), code,
+                    role: ROLE_NAME[a.role] ? a.role : "student", codeShown: false, createdAt: Date.now() });
+        have.add(code); added++;
+      });
+      if(added) profSave(list);
+    }
+    const ok = await dirPush();
+    profRender();
+    const el = $("dirStatus");
+    if(el && !ok) el.innerText = "云端总册上传失败，检查网络";
+    if(manual) toast(added ? "总册已同步，补回 " + added + " 个账号" : "总册已同步，没有新账号");
+  }catch(e){
+    const el = $("dirStatus"); if(el) el.innerText = "⚠️ 总册拉取失败：" + String(e.message || e).slice(0, 40);
+    if(manual) toast("总册同步失败，检查网络");
+  }
+}
+/* 学生手机第一次用码接回数据时，从云端 payload 里把自己的身份认领回来 */
+function adoptProfRole(payload){
+  const r = payload && payload.prof && payload.prof.role;
+  if(!ROLE_NAME[r]) return;
+  const cur = profCurrent(); if(!cur || profRole(cur) === r) return;
+  const list = profLoad(), p = list.find(x => x.id === cur.id); if(!p) return;
+  p.role = r; profSave(list); profRender();
 }
 
 async function fetchCloud(){
