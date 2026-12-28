@@ -447,7 +447,8 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <input id="loginCode" placeholder="老师发你的那串码" autocomplete="current-password" autocapitalize="off" spellcheck="false" />
       <p id="loginErr"></p>
       <button onclick="doLogin()" id="loginBtn" style="height:46px;margin-top:2px">登录</button>
-      <p class="login-unsure">自己一个人用、还没有账号？<a href="javascript:skipLogin()">直接进入本机</a></p>
+      <button class="ghost" onclick="enterAdmin()" style="height:40px;margin-top:8px">以本机 Admin 身份进入</button>
+      <p class="login-unsure">Admin 是本机内置的管理员账号（初始口令 123456），不用同步码；<br>它是你自己的档案，不是老师发的那种学生账号。</p>
     </div>
 
     <div class="row" style="margin:0 0 10px">
@@ -1243,6 +1244,55 @@ function doLogout(){
   profSetActive("");
   profRender();
   showLogin();
+}
+
+/* ---------- 内置 Admin 账号 ----------
+   规律跟普通 App 一样：本机永远有一个管理员账号，名字 Admin、口令初始 123456。
+   它不需要同步码就能进（同步码只管“这份数据要不要上云”）；
+   学生账号才用“姓名 + 同步码”。 */
+const ADMIN_PW_DEFAULT = "123456";
+function ensureAdminProf(){
+  const list = profLoad();
+  let p = list.find(x => profRole(x) === "admin");
+  if(p){ return p; }
+  /* 没有管理员档案：把当前档案就地升级，绝不凭空新建一个（否则现有词库会被“换库”甩掉） */
+  const cur = list.find(x => x.id === profActiveId()) || list[0];
+  if(cur){
+    cur.role = "admin";
+    if(!cur.name || cur.name === "我的词库") cur.name = "Admin";
+    profSave(list);
+    return cur;
+  }
+  return null;
+}
+async function enterAdmin(){
+  const p = ensureAdminProf();
+  if(!p){ toast("本机还没有档案"); return; }
+  let pw = ""; try{ pw = localStorage.getItem(ADMIN_PW_KEY) || ""; }catch(e){}
+  const real = pw || ADMIN_PW_DEFAULT;
+  const a = prompt("进入 Admin（本机管理员账号）\n口令" + (pw ? "" : "（未改过，初始 123456）"), "");
+  if(a === null) return;
+  if((a || "").trim() !== real){ toast("口令不对"); loginErr("Admin 口令不对"); return; }
+  loginErr("");
+  adminUnlocked = true;
+  try{ sessionStorage.setItem(UNLOCK_KEY, "1"); localStorage.removeItem(LOGOUT_KEY); }catch(e){}
+  /* 切到 Admin 档案：本机有存档就用存档，没存档就沿用当前数据 */
+  if(profActiveId() !== p.id){
+    try{
+      const raw = localStorage.getItem(PDATA_KEY + p.id);
+      if(raw) applyState(JSON.parse(raw), { dirty: false, skipBackup: true });
+    }catch(e){}
+    profSetActive(p.id);
+    cfg.code = p.code || "";
+    try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){}
+    meta.dirty = false; meta.cloudAt = 0;
+    try{ localStorage.setItem(META_KEY, JSON.stringify(meta)); }catch(e){}
+    try{ loadMeans(); }catch(e){}
+  }
+  profRender(); refreshStatus("✅ 已进入 Admin（本机管理员）");
+  toast("Admin 已进入");
+  if(cfg.code){ try{ const row = await fetchCloud(); if(row && row.payload) applyState(row.payload, { dirty: false, skipBackup: true }); }catch(e){} }
+  try{ dirSync(false); }catch(e){}
 }
 
 function profSetRole(){
