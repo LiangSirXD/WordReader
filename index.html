@@ -329,6 +329,28 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   border:1.5px solid var(--line);background:var(--card);font-size:13.5px;color:var(--ink2);cursor:pointer;}
 .theme-chip.on{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:700;}
 .theme-dot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.18);flex:0 0 auto;}
+
+/* ===== 登录层 & 登录卡 ===== */
+.login-mask{position:fixed;inset:0;z-index:70;background:var(--bg);display:none;align-items:center;
+  justify-content:center;padding:22px;}
+.login-mask.show{display:flex;}
+.login-box{width:100%;max-width:350px;background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:24px 20px;box-shadow:0 12px 34px rgba(0,0,0,.12);}
+.login-box h2{margin:0 0 6px;font-size:19px;color:var(--ink);}
+.login-box .sub{margin:0 0 6px;font-size:12.5px;color:var(--sub);line-height:1.6;}
+.login-box .act{width:100%;margin-top:12px;height:46px;font-size:15px;}
+.login-unsure{font-size:12.5px;color:var(--muted);text-align:center;margin-top:14px;line-height:1.7;}
+/* 账号卡里的登录表单 */
+#loginInline{display:none;margin:0 0 4px;}
+#loginInline.show{display:block;}
+#loginInline label{display:block;font-size:12.5px;color:var(--sub);margin:8px 0 5px;}
+#loginInline input{width:100%;padding:11px;font-size:15px;border:1px solid var(--line);border-radius:10px;
+  background:var(--soft);color:var(--ink);}
+#loginInline button{width:100%;}
+#profileCard{scroll-margin-top:82px;}
+#loginErr{color:var(--danger);font-size:12.5px;min-height:17px;margin:8px 0 0;}
+#acctLine{font-size:13px;color:var(--ink2);margin:0 0 10px;line-height:1.6;}
+
 </style>
 </head>
 <body>
@@ -413,14 +435,21 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
 
 <!-- ============ Tab 4：设置 ============ -->
 <section class="panel" id="panel-set">
-  <div class="card">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">🎨 外观</h3>
-    <div class="theme-grid" id="themeChips"></div>
-    <p class="hint">只换配色，不动词库和朗读设置；跟着这个账号存，各人挑各人的。</p>
-  </div>
-
   <div class="card" id="profileCard">
     <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">👥 账号 <span class="tag" id="roleChip" style="margin-left:6px">学员</span></h3>
+
+    <!-- 登录态：未登录时这里是姓名 + 同步码 + 登录按钮 -->
+    <div id="acctLine">未登录</div>
+    <div id="loginInline">
+      <label>姓名</label>
+      <input id="loginName" placeholder="老师给你起的名字，比如 张三" autocomplete="username" autocapitalize="off" spellcheck="false" />
+      <label>同步码（相当于密码）</label>
+      <input id="loginCode" placeholder="老师发你的那串码" autocomplete="current-password" autocapitalize="off" spellcheck="false" />
+      <p id="loginErr"></p>
+      <button onclick="doLogin()" id="loginBtn" style="height:46px;margin-top:2px">登录</button>
+      <p class="login-unsure">自己一个人用、还没有账号？<a href="javascript:skipLogin()">直接进入本机</a></p>
+    </div>
+
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:70px">当前账号</label>
       <select id="profileSel" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)"></select>
@@ -436,6 +465,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button class="plain" style="padding:8px 12px" onclick="dirSync(true)">同步</button>
     </div>
     <div class="btn-group">
+      <button id="btnLogout" onclick="doLogout()"><b>退出登录</b><span>回到登录页，换另一个账号</span></button>
       <button id="btnUnlock" onclick="toggleManage()"><b>管理口令</b><span>老师 / 管理员视角需要口令</span></button>
       <button id="btnRole" onclick="profSetRole()"><b>设定身份</b><span>学员 / 老师 / 管理员</span></button>
       <button id="btnNew" onclick="profNew()"><b>新建学员账号</b><span>给一个学生开一套独立的词库与同步码</span></button>
@@ -446,6 +476,12 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <p class="hint">切换账号＝整套换库：词表、分割、例句、学习记录、同步码一起换。<br>
     切换前会自动把当前账号上传云端并在本机存档，<b>切错了再切回来即可</b>。<br>
     同步码相当于密码，默认遮起来，点 👁 才看得见；学员只能看到自己这一个账号。</p>
+  </div>
+
+  <div class="card">
+    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">🎨 外观</h3>
+    <div class="theme-grid" id="themeChips"></div>
+    <p class="hint">只换配色，不动词库和朗读设置；跟着这个账号存，各人挑各人的。</p>
   </div>
 
   <div class="card">
@@ -1078,7 +1114,7 @@ function maskCode(code){ return code ? code.slice(0, 4) + "••••••" +
 function toggleManage(){
   if(adminUnlocked){
     adminUnlocked = false;
-    try{ sessionStorage.removeItem(UNLOCK_KEY); }catch(e){}
+    try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
     profRender(); toast("已锁定，回到学员视角");
     return;
   }
@@ -1109,8 +1145,108 @@ function toggleCodeShow(){
   p.codeShown = !p.codeShown;
   profSave(list); profRender();
 }
+/* ---------- 登录 / 退出登录 ----------
+   账号 = 姓名 + 同步码。姓名只用来登录时认人，取数据的钥匙仍是同步码。
+   登录成功后身份（学员 / 老师 / 管理员）跟着一起落地：是老师或管理员就直接获得管理视角。 */
+const LOGOUT_KEY = "wr_logged_out", SKIP_KEY = "wr_skip_login";
+function loggedOut(){ try{ return localStorage.getItem(LOGOUT_KEY) === "1"; }catch(e){ return false; } }
+/* 未登录时不弹遮罩，直接把「同步设置」第一张卡的登录表单摆到眼前 */
+function showLogin(){
+  const b = document.querySelector('#tabs button[data-tab="set"]');
+  if(b) b.click();
+  try{ profRender(); }catch(e){}
+  const el = $("profileCard"); if(el) el.scrollIntoView({ block: "start" });
+  setTimeout(() => { const i = $("loginName"); if(i) i.focus(); }, 250);
+}
+function hideLogin(){ const e = $("loginErr"); if(e) e.innerText = ""; }
+function goLogin(){ showLogin(); }
+/* 「直接进入本机」：给单人自用、还没有同步码的老用户一条路，不再每次挡 */
+function skipLogin(){
+  try{ localStorage.setItem(SKIP_KEY, "1"); localStorage.removeItem(LOGOUT_KEY); }catch(e){}
+  hideLogin(); profRender();
+}
+function loginErr(s){ const e = $("loginErr"); if(e) e.innerText = s || ""; }
+
+async function doLogin(){
+  const name = (($("loginName") || {}).value || "").trim();
+  const code = (($("loginCode") || {}).value || "").trim();
+  const btn  = $("loginBtn");
+  if(!name){ loginErr("先填姓名"); return; }
+  if(!/^[A-Za-z0-9_-]{6,40}$/.test(code)){ loginErr("同步码是 6～40 位字母、数字或 - _"); return; }
+  loginErr("");
+  if(btn){ btn.disabled = true; btn.innerText = "登录中…"; }
+  const back = () => { if(btn){ btn.disabled = false; btn.innerText = "登录"; } };
+
+  /* ① 先查云端账号总册：确认「姓名 ↔ 同步码」是一对，并拿到身份 */
+  let role = "student", matched = false, dirOk = false;
+  try{
+    const row = await dirFetch();
+    if(row && row.payload && Array.isArray(row.payload.accounts)){
+      dirOk = true;
+      const hit = row.payload.accounts.find(a => (a.name || "").trim() === name);
+      if(hit){
+        if((hit.code || "") !== code){ back(); loginErr("姓名和同步码对不上，核对一下"); return; }
+        matched = true;
+        if(ROLE_NAME[hit.role]) role = hit.role;
+      }
+    }
+  }catch(e){ /* 总册取不到就退化成“只凭码登录”，不阻塞 */ }
+
+  if(dirOk && !matched){ back(); loginErr("账号总册里没有「" + name + "」这个人，问一下老师"); return; }
+
+  /* ② 用这个码去云端取数据 */
+  const oldCode = cfg.code;
+  cfg.code = code;
+  let row = null;
+  try{ row = await fetchCloud(); }
+  catch(e){ cfg.code = oldCode; back(); loginErr("连不上云端：" + String(e.message || e).slice(0, 40)); return; }
+  if(!row || !row.payload){
+    cfg.code = oldCode; back();
+    loginErr("这个同步码在云端还没有数据（老师可能还没上传）");
+    return;
+  }
+  const payload = row.payload;
+  if(!matched && payloadRole(payload)) role = payloadRole(payload);
+
+  /* ③ 落到本机档案：同名档案复用，免得堆一堆重复条目 */
+  const list = profLoad();
+  let p = list.find(x => (x.name || "").trim() === name) || list.find(x => x.code === code);
+  if(!p){ p = { id: profNewId(), name, code, role, codeShown: false, createdAt: Date.now() }; list.push(p); }
+  else { p.name = name; p.code = code; p.role = role; }
+  profSave(list);
+  cfg.code = code; cfg.url = DEFAULTS.url; cfg.key = DEFAULTS.key;
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  applyState(payload, { dirty: false, skipBackup: true, resetStudy: true });
+  try{ loadMeans(); }catch(e){}
+  profSetActive(p.id);
+  meta.dirty = false;
+  meta.cloudAt = new Date(row.updated_at).getTime();
+  meta.updatedAt = meta.cloudAt;
+  localStorage.setItem(META_KEY, JSON.stringify(meta));
+  try{ localStorage.removeItem(LOGOUT_KEY); localStorage.removeItem(SKIP_KEY); }catch(e){}
+
+  /* ④ 老师 / 管理员登录后直接有管理权限 */
+  adminUnlocked = (role === "admin" || role === "teacher");
+  try{ sessionStorage.setItem(UNLOCK_KEY, adminUnlocked ? "1" : "0"); }catch(e){}
+
+  back(); hideLogin(); profRender();
+  refreshStatus("✅ 已登录 " + name + "（" + ROLE_NAME[role] + "）");
+  toast("欢迎，" + name);
+  if(adminUnlocked){ try{ dirSync(false); }catch(e){} }
+}
+
+function doLogout(){
+  if(!confirm("退出登录？\n本机的这份存档会留着，云端数据不动；\n下次用姓名 + 同步码再登录即可。")) return;
+  try{ localStorage.setItem(LOGOUT_KEY, "1"); }catch(e){}
+  adminUnlocked = false;
+  try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
+  profSetActive("");
+  profRender();
+  showLogin();
+}
+
 function profSetRole(){
-  if(!isManager()){ toast("先在「管理口令」里解锁"); return; }
+  if(!isManager()){ toast("先解锁管理视角（用老师/管理员账号登录，或输管理口令）"); return; }
   const cur = profCurrent(); if(!cur) return;
   const v = prompt("把这个账号设成哪种身份？\n1 = 学员\n2 = 老师\n3 = 管理员\n\n当前：" + ROLE_NAME[profRole(cur)], "1");
   if(v === null) return;
@@ -1132,6 +1268,9 @@ function profEmptyState(){
 function profRender(){
   const all = profLoad(), cur = profCurrent();
   const mgr = isManager();
+  /* 登录态判定放最前面：后面所有显隐都靠它 */
+  const on = !!(cur && cur.code) && !loggedOut();
+  const localMode = !on && (localStorage.getItem(SKIP_KEY) === "1");
   /* 学员只看得到自己这一条；解锁后看全部 */
   const list = mgr ? all : (cur ? [cur] : all.slice(0, 1));
   const sel = $("profileSel");
@@ -1147,17 +1286,40 @@ function profRender(){
   }
   /* 身份徽标 + 顶栏 */
   const chip = $("roleChip");
-  if(chip) chip.innerText = cur ? ROLE_NAME[profRole(cur)] : "—";
+  if(chip) chip.innerText = (on || localMode) && cur ? ROLE_NAME[profRole(cur)] : "—";
   const tag = $("profTag");
-  if(tag) tag.innerText = "档案：" + (cur ? cur.name : "未设置") + (cur ? " · " + ROLE_NAME[profRole(cur)] : "");
+  if(tag) tag.innerText = (on || localMode)
+    ? ("档案：" + (cur ? cur.name : "未设置") + (cur ? " · " + ROLE_NAME[profRole(cur)] : ""))
+    : "档案：未登录";
   /* 同步码：默认遮起来，点 👁 才明文 */
   const cm = $("codeMask");
   if(cm){ const c = cur ? cur.code : ""; cm.innerText = !c ? "未绑定" : (cur.codeShown ? c : maskCode(c)); }
   const eye = $("eyeBtn");
   if(eye) eye.innerText = (cur && cur.codeShown) ? "🙈" : "👁";
+  /* 登录态：没登录就只显示姓名 + 同步码 + 登录按钮 */
+  const al = $("acctLine");
+  if(al) al.innerText = on
+    ? ("已登录：" + cur.name + " · " + ROLE_NAME[profRole(cur)] + "（" + maskCode(cur.code) + "）")
+    : (localMode
+        ? "本机模式：数据只存在这台设备（可随时在上面登录账号）"
+        : "未登录：填姓名和同步码，登录后看到自己的词库");
+  const li = $("loginInline"); if(li) li.classList.toggle("show", !on);
+  const lo = $("btnLogout"); if(lo) lo.style.display = on ? "" : "none";
+  [ $("profileSel"), $("codeMask") ].forEach(el => {
+    const row = el && el.closest(".row"); if(row) row.style.display = on ? "" : "none";
+  });
   /* 只有解锁后才给建号 / 删号 / 改身份的入口 */
-  ["btnNew", "btnDel", "btnRole"].forEach(id => { const b = $(id); if(b) b.style.display = mgr ? "" : "none"; });
-  const dr = $("dirRow"); if(dr) dr.style.display = mgr ? "" : "none";
+  const mgrBtn = mgr && on;
+  ["btnNew", "btnDel", "btnRole"].forEach(id => {
+    const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none";
+  });
+  ["btnRename", "btnBind"].forEach(id => {
+    const b = $(id); if(b) b.style.display = (on || localMode) ? "" : "none";
+  });
+  const ub0 = $("btnUnlock"); if(ub0) ub0.style.display = (mgr || localMode) ? "" : "none";
+  const dr = $("dirRow"); if(dr) dr.style.display = mgrBtn ? "" : "none";
+  /* 未登录时顶栏也别自称某个档案 */
+  if(tag && !on && !localMode) tag.innerText = "档案：未登录";
   const ub = $("btnUnlock");
   if(ub) ub.innerHTML = mgr
     ? "<b>锁定管理</b><span>回到学员视角（不动数据）</span>"
@@ -3497,6 +3659,20 @@ function init(){
   $("wordInput").addEventListener("keydown", ev => { if(ev.key === "Enter") addToMaster(); });
 
   profInit();                     /* 档案索引：首次自动把当前数据认成一个档案 */
+  /* 启动时的登录判定：
+     · 本机有“已登录的账号”（档案有同步码、且没点过退出登录）→ 直接进主界面，不再要输入；
+     · 老师 / 管理员账号登录着，就直接给管理视角（同一会话里手动锁定过则尊重锁定）；
+     · 否则弹登录层；点过「直接进入本机」的老用户不再弹。 */
+  const cur0 = profCurrent();
+  const hasLogin = !!(cur0 && cur0.code) && !loggedOut();
+  if(hasLogin && (profRole(cur0) === "admin" || profRole(cur0) === "teacher")){
+    let u = null; try{ u = sessionStorage.getItem(UNLOCK_KEY); }catch(e){}
+    if(u === null){ adminUnlocked = true; try{ sessionStorage.setItem(UNLOCK_KEY, "1"); }catch(e){} }
+  }
+  if(!hasLogin){
+    let skip = "1"; try{ skip = localStorage.getItem(SKIP_KEY) || ""; }catch(e){}
+    if(skip !== "1") showLogin();
+  }
   refreshStatus();
   render();
   loadMeans();
