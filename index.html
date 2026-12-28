@@ -1548,13 +1548,21 @@ function onVoiceChange(which){
    Edge 神经网络语音（自建代理）+ 本机 IndexedDB 缓存
    ============================================================ */
 const EDGE_KEY = "wr_edge_tts";
-const EDGE_DEFAULT_URL = "https://154.23.181.217.nip.io";   /* 自建代理默认地址，填一次就不用管了 */
+const EDGE_DEFAULT_URL = "https://177.4.37.251.nip.io";   /* 自建代理默认地址，填一次就不用管了 */
+/* VPS 换过 IP：旧地址已被运营商回收，老配置自动迁到新地址，免去每台设备手改 */
+const EDGE_DEAD_HOSTS = ["154.23.181.217.nip.io"];
 let edgeCfg = { on:false, url:EDGE_DEFAULT_URL, key:"", en:"en-US-AriaNeural", zh:"zh-CN-YunxiNeural" };
 let ttsAudio = null;          /* 正在播的代理音频，切词/暂停时要能掐断 */
 
 function loadEdgeCfg(){
   try{ edgeCfg = Object.assign(edgeCfg, JSON.parse(localStorage.getItem(EDGE_KEY) || "{}")); }catch(e){}
   if(!edgeCfg.url) edgeCfg.url = EDGE_DEFAULT_URL;
+  /* 旧 IP 迁移：命中死地址就换成当前默认地址，并清掉同样失效的备用地址 */
+  let migrated = false;
+  const dead = u => EDGE_DEAD_HOSTS.some(h => String(u || "").includes(h));
+  if(dead(edgeCfg.url)){ edgeCfg.url = EDGE_DEFAULT_URL; migrated = true; }
+  if(dead(edgeCfg.url2)){ edgeCfg.url2 = ""; migrated = true; }
+  if(migrated){ try{ localStorage.setItem(EDGE_KEY, JSON.stringify(edgeCfg)); }catch(e){} }
   const on = $("edgeOn"), u = $("edgeUrl"), u2 = $("edgeUrl2"), k = $("edgeKey");
   if(on) on.checked = !!edgeCfg.on;
   if(u) u.value = edgeCfg.url || "";
