@@ -177,13 +177,13 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 .stage-top .lock.on{background:#eaf7ef;color:var(--green);}
 .stage-top button{width:auto;padding:6px 13px;background:#f0f2f5;color:#555;font-size:13.5px;}
 .stage-main{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;overflow:auto;}
-.stage-word{font-size:40px;font-weight:700;line-height:1.15;word-break:break-word;}
+.stage-word{font-size:clamp(28px,7.4vw,36px);font-weight:700;line-height:1.15;word-break:break-word;}
 .stage-word .sp{display:inline-block;}
 .stage-word .sp.on{color:#2563eb;}
 .stage-word .spdot{color:#7b8496;font-weight:400;font-size:.6em;vertical-align:middle;margin:0 .2em;}
-.stage-phon{font-size:17px;color:#8b94a3;margin:6px 0 12px;}
-.stage-phon .phon-full{display:block;font-size:21px;color:#5b6473;margin-bottom:4px;letter-spacing:.5px;}
-.stage-phon .phon-blk{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;font-size:16px;color:#9aa3b2;}
+.stage-phon{font-size:16px;color:#8b94a3;margin:4px 0 8px;}
+.stage-phon .phon-full{display:block;font-size:19px;color:#5b6473;margin-bottom:3px;letter-spacing:.5px;}
+.stage-phon .phon-blk{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;font-size:14.5px;color:#9aa3b2;}
 .stage-phon .pb{display:inline-block;white-space:nowrap;}
 .stage-phon .pbg{color:#5b6473;font-weight:600;margin-right:5px;letter-spacing:.3px;}
 .stage-phon .pb.on .pbg{color:#2563eb;}
@@ -195,23 +195,34 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
   text-orientation:mixed;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Lucida Sans Unicode","Noto Sans",Arial,sans-serif;
 }
-.stage-mean{font-size:19px;color:#4b5563;margin:0 0 16px;max-width:26em;}
+.stage-mean{font-size:17px;color:#4b5563;margin:0 0 12px;max-width:26em;}
 .stage-mean.active{color:var(--green);font-weight:600;}
-.stage-ex{font-size:19px;line-height:1.45;color:#222;max-width:24em;margin:6px 0;}
+.stage-ex{font-size:17px;line-height:1.45;color:#222;max-width:24em;margin:5px 0;}
 .stage-ex.active{color:var(--blue);font-weight:600;}
 .stage-cn{font-size:15px;line-height:1.5;color:#8b94a3;max-width:26em;margin:2px 0 8px;}
 .stage-cn.active{color:var(--green);font-weight:600;}
-.stage-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-.stage-bar button{padding:14px 0;font-size:15px;}
-.stage-bar .wide{grid-column:1 / -1;}
-.stage-ctrl{margin:8px 0;order:-1;}
-.stage-main{order:0;}
-.stage-ctrl-head{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 14px;background:#f2f7ff;border:1.5px solid #cddffb;border-radius:12px;color:var(--blue);font-size:15px;font-weight:700;}
-.stage-ctrl-head .ttl{display:inline-flex;align-items:center;gap:6px;}
-.stage-ctrl-head .foldbtn{padding:6px 13px;font-size:13px;box-shadow:0 2px 6px rgba(26,115,232,.22);}
-.stage-ctrl-body{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;max-height:44vh;overflow:auto;}
-.stage-ctrl-body .row{margin:5px 0;}
-.stage-ctrl-body .split{padding:5px 0;}
+/* ===== 朗读屏底部：唯一的一行控制条 ===== */
+.stage-onebar{display:grid;grid-template-columns:1fr 1fr auto 1fr 1fr auto;align-items:center;gap:2px;padding:6px 0 0;width:100%;max-width:520px;margin:0 auto;}
+.stage-onebar .ob{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  height:46px;padding:0;background:transparent;color:#5b6473;border-radius:10px;overflow:visible;}
+.stage-onebar .ob:active{background:#f0f2f5;}
+.stage-onebar .ob .ic{display:block;font-size:15px;line-height:16px;height:16px;}
+.stage-onebar .ob .lb{display:block;white-space:nowrap;font-size:11px;line-height:16px;height:16px;}
+.stage-onebar .ob-play{width:54px;height:54px;border-radius:50%;background:var(--green);color:#fff;
+  font-size:19px;display:flex;align-items:center;justify-content:center;justify-self:center;
+  box-shadow:0 4px 12px rgba(26,168,120,.32);transition:transform .1s;}
+.stage-onebar .ob-play:active{transform:scale(.95);}
+.stage-onebar .ob.more{width:32px;font-size:19px;color:#98a2b3;}
+
+/* 朗读设置：贴底抽屉，点 ⋯ 才出来，不再占主屏三行 */
+.stage-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.32);z-index:18;}
+.stage-sheet{position:fixed;left:0;right:0;bottom:0;z-index:19;background:#fff;
+  border-radius:16px 16px 0 0;box-shadow:0 -8px 26px rgba(0,0,0,.18);
+  max-height:72vh;display:flex;flex-direction:column;}
+.stage-sheet-head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 6px;font-size:15px;}
+.stage-sheet-body{padding:0 16px;padding-bottom:calc(16px + env(safe-area-inset-bottom));overflow:auto;}
+.stage-sheet-body .row{margin:6px 0;}
+.stage-sheet-body .split{padding:6px 0;}
 
 /* ===== 底部弹层 ===== */
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:flex-end;}
@@ -525,11 +536,13 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
     <div class="stage-ex" id="stageEx5"></div>
     <div class="stage-cn" id="stageCn5"></div>
   </div>
-  <div class="stage-ctrl">
-    <button class="stage-ctrl-head" type="button" onclick="toggleStageCtrl()">
-      <span class="ttl">朗读设置</span><span class="foldbtn closed" id="stageCtrlArrow">展开 ▾</span>
-    </button>
-    <div class="stage-ctrl-body hidden" id="stageCtrlBody">
+  <div class="stage-backdrop hidden" id="stageBackdrop" onclick="toggleStageCtrl(false)"></div>
+  <div class="stage-sheet hidden" id="stageSheet">
+    <div class="stage-sheet-head">
+      <b>朗读设置</b>
+      <button class="sheet-close" onclick="toggleStageCtrl(false)">✕</button>
+    </div>
+    <div class="stage-sheet-body">
       <div class="row">
         <label>语速</label>
         <input type="range" min="0.5" max="2" step="0.05" value="0.9" id="rateCtrl" />
@@ -628,12 +641,15 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
       </div>
     </div>
   </div>
-  <div class="stage-bar">
-    <button class="plain wide" onclick="stageReplay()">↻ 重听</button>
-    <button class="plain" onclick="stageStep(-1)">← 上一个</button>
-    <button onclick="stageStep(1)">下一个 →</button>
-    <button class="plain" onclick="readList()">⏮ 从头开始</button>
-    <button class="plain" id="stagePauseBtn" onclick="stageTogglePause()">⏸ 暂停</button>
+
+  <!-- 唯一的一行控制条：全部按钮挤在一行，让出单词区的高度 -->
+  <div class="stage-onebar">
+    <button class="ob" onclick="readList()" title="从头开始"><span class="ic">⏮</span><span class="lb">从头</span></button>
+    <button class="ob" onclick="stageStep(-1)" title="上一个"><span class="ic">◀|</span><span class="lb">上一个</span></button>
+    <button class="ob-play" id="stagePauseBtn" onclick="stagePlayTap()" title="播放 / 暂停">▶</button>
+    <button class="ob" onclick="stageStep(1)" title="下一个"><span class="ic">|▶</span><span class="lb">下一个</span></button>
+    <button class="ob" onclick="stageReplay()" title="重听本词"><span class="ic">↻</span><span class="lb">重听</span></button>
+    <button class="ob more" onclick="toggleStageCtrl()" title="朗读设置">⋯</button>
   </div>
 </div>
 
@@ -2385,7 +2401,7 @@ async function startAt(from){
   const tb = document.querySelector(".topbar");
   if(tb) document.documentElement.style.setProperty("--stage-top", tb.offsetHeight + "px");
   $("stage").classList.remove("hidden");
-  $("stagePauseBtn").innerText = "⏸ 暂停";
+  $("stagePauseBtn").innerText = "⏸";
   acquireWakeLock();
 
   playSeq = orderIdx(readWords);        /* 与列表显示顺序一致：默认最新在前 */
@@ -2407,7 +2423,7 @@ async function startAt(from){
 function finishPlayback(){
   playing = false; paused = false;
   releaseWakeLock();
-  $("stagePauseBtn").innerText = "⏸ 暂停";
+  $("stagePauseBtn").innerText = "▶";   /* 播完回到“可播放”状态 */
   highlight(-1);
 }
 
@@ -2423,7 +2439,15 @@ function stopRead(){
   stopSpeech();
   playing = false; paused = false;
   releaseWakeLock();
+  $("stagePauseBtn").innerText = "▶";
   highlight(-1);
+}
+
+/* 大圆钮：没在播就从当前/第一个开播，在播就暂停/继续 */
+function stagePlayTap(){
+  if(!readWords.length){ toast("朗读列表是空的"); return; }
+  if(!playing){ stageReplay(); return; }
+  stageTogglePause();
 }
 
 function stageTogglePause(){
@@ -2432,10 +2456,10 @@ function stageTogglePause(){
     gen++;
   stopSpeech();
     paused = true;
-    $("stagePauseBtn").innerText = "▶ 继续";
+    $("stagePauseBtn").innerText = "▶";
   }else{
     paused = false;
-    $("stagePauseBtn").innerText = "⏸ 暂停";
+    $("stagePauseBtn").innerText = "⏸";
     startAt(curIdx < 0 ? 0 : curIdx);
   }
 }
@@ -2449,12 +2473,13 @@ function stageStep(d){
   startAt(playSeq[pos]);
 }
 function stageReplay(){ startAt(curIdx < 0 ? 0 : curIdx); }
-function toggleStageCtrl(){
-  const body = $("stageCtrlBody");
-  const arrow = $("stageCtrlArrow");
-  const collapsed = body.classList.toggle("hidden");
-  arrow.innerText = collapsed ? "展开 ▾" : "收起 ▴";
-  arrow.classList.toggle("closed", collapsed);
+/* ⋯ 打开/关闭朗读设置抽屉：上面一句是贴底抽屉，不再占主屏 */
+function toggleStageCtrl(force){
+  const sheet = $("stageSheet"), back = $("stageBackdrop");
+  if(!sheet) return;
+  const open = (typeof force === "boolean") ? force : sheet.classList.contains("hidden");
+  sheet.classList.toggle("hidden", !open);
+  if(back) back.classList.toggle("hidden", !open);
 }
 
 function highlight(i){
