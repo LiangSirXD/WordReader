@@ -573,7 +573,6 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
           <label>拼读方式</label>
           <select id="spellMode">
             <option value="align">按发音块·真人音素（推荐）</option>
-            <option value="syl">按音节</option>
             <option value="letter">逐字母</option>
             <option value="none">不拼读</option>
           </select>
@@ -585,14 +584,6 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
             <button type="button" data-step="-1">－</button><span class="sv">1</span><button type="button" data-step="1">＋</button>
           </div>
         </div>
-        <div class="row" id="letterSrcRow">
-          <label style="min-width:86px">字母层音源</label>
-          <select id="letterSrc">
-            <option value="edge">神经语音 · 正常速</option>
-            <option value="edgeslow">神经语音 · 慢速（-25%）</option>
-            <option value="human">真人字母音（可离线）</option>
-          </select>
-        </div>
         <p class="hint" id="letterSrcHint">正在检测神经语音状态…</p>
         <div class="row">
           <button type="button" class="plain" id="letterSrcTest">试听 3 块（E N / C O M / P A S S）</button>
@@ -603,8 +594,8 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
           <span class="val" id="sylGapVal">900</span>
         </div>
         <label class="chk"><input type="checkbox" id="sylRepeatWord" checked> 音节读完，再读一遍整词</label>
-        <p class="hint">按发音块：整词 → 按块播音素（真人音标）→ 再整词 → 按块念字母名；表里没有的词自动退回按音节。按音节：<b>im · por · tant</b> 分开念。<br>
-        字母层用神经语音时，一块字母是一句话里念完的，<b>块内更紧、块间更断</b>；合成一次就存在本机，之后离线也能用。断网或代理不通会自动退回真人字母音。</p>
+        <p class="hint">按发音块：整词 → 按块播音素（真人音标）→ 再整词 → 按块念字母名；表里没有的词自动退回按音节（<b>im · por · tant</b>）分开念。<br>
+        字母层用不用神经语音，由下面「神经网络语音」的开关决定；合成一次就存在本机，之后离线也能用。断网或代理不通会自动退回真人字母音。</p>
       </div>
 
       <div class="split">
@@ -830,7 +821,6 @@ function collectSettings(){
     spellMode: spellMode.value, spellTimes: spellTimes.value,
     sylRepeatWord: sylRepeatWord.checked,
     sylGap: $("sylGapCtrl") ? $("sylGapCtrl").value : "900",
-    letterSrc: ($("letterSrc") || {}).value || "edge",
     meanOn: meanOn.checked, meanCount: meanCount.value,
     readExample: readExample.checked, readCn: readCn.checked,
     exampleTimes: exampleTimes.value, exampleGap: exampleGap.value,
@@ -846,12 +836,13 @@ function applySettings(s){
   if(s.gap){ gapCtrl.value = s.gap; gapVal.innerText = s.gap; }
   if(s.repeatWord) repeatWord.value = s.repeatWord;
   if(s.repeatList) repeatList.value = s.repeatList;
-  if(s.spellMode) spellMode.value = s.spellMode;
+  /* 旧版有「按音节」档，现在已并入 align 的表外回退，读进来统一归到 align */
+  if(s.spellMode === "syl") spellMode.value = "align";
+  else if(s.spellMode) spellMode.value = s.spellMode;
   else if(typeof s.spellOn === "boolean") spellMode.value = s.spellOn ? "letter" : "none";
   if(typeof s.sylRepeatWord === "boolean") sylRepeatWord.checked = s.sylRepeatWord;
   if(s.spellTimes) spellTimes.value = s.spellTimes;
   if(s.sylGap && $("sylGapCtrl")){ $("sylGapCtrl").value = s.sylGap; $("sylGapVal").innerText = s.sylGap; }
-  if(s.letterSrc && $("letterSrc")) $("letterSrc").value = s.letterSrc;
   if(typeof s.meanOn === "boolean") meanOn.checked = s.meanOn;
   if(s.meanCount) meanCount.value = s.meanCount;
   if(typeof s.readExample === "boolean") readExample.checked = s.readExample;
@@ -1876,7 +1867,8 @@ async function warmLetters(){
 let edgeLetterFailAt = 0;      /* 上一次字母合成失败的时间 */
 let edgeLetterFailWhy = "";    /* 失败原因，显示在设置里，避免“悄悄退回”看不出来 */
 const EDGE_LETTER_COOLDOWN = 20000;
-function letterSrcVal(){ return (($("letterSrc") || {}).value) || "edge"; }
+/* 字母层音源：不再单独选，直接跟随「神经网络语音」开关（开=神经语音正常速，关=真人字母音） */
+function letterSrcVal(){ return edgeCfg.on ? "edge" : "human"; }
 function letterSlowRate(rate){ return Math.max(0.5, (+rate || 1) * 0.75); }
 /* 把一组字母拼成 "E N"：大写 + 空格，神经语音才会按字母念而不是当成单词 */
 function letterText(chars){
@@ -1885,13 +1877,8 @@ function letterText(chars){
 /* 字母层当前到底会用什么，直接写在设置里，别让人猜 */
 function refreshLetterSrcHint(){
   const el = $("letterSrcHint"); if(!el) return;
-  const src = letterSrcVal();
-  if(src === "human"){
-    el.innerHTML = "当前用<b>真人字母音</b>：完全离线，但字母名本身较长（w 念完整约 660ms），块内无法连读。";
-    return;
-  }
   if(!edgeCfg.on){
-    el.innerHTML = "⚠️ <b>神经语音没打开</b>：下面「神经网络语音」区的开关是关的，现在会退回<b>真人字母音</b>。";
+    el.innerHTML = "⚠️ <b>神经语音没打开</b>：下面「神经网络语音」区的开关是关的，字母层现在用<b>真人字母音</b>（离线可用，但块内连不起来）。";
     return;
   }
   if(!/^https?:\/\//.test(edgeCfg.url) || !edgeCfg.key){
@@ -1902,8 +1889,8 @@ function refreshLetterSrcHint(){
   const urls = edgeUrls();
   const k = edgeCfg.key || "";
   const kfp = k ? (k.slice(0, 4) + "…" + k.slice(-4) + "（" + k.length + " 位）") : "（空）";
-  el.innerHTML = "✅ <b>神经语音已就绪</b>：" + urls.map(escapeHtml).join(" → ") + " · 音色 " + escapeHtml(edgeCfg.en) +
-    "<br>令牌 " + escapeHtml(kfp) + " · " + (src === "edgeslow" ? "慢速" : "正常速") + "，播前会裁掉首尾静音" +
+  el.innerHTML = "✅ <b>字母层走神经语音</b>：" + urls.map(escapeHtml).join(" → ") + " · 音色 " + escapeHtml(edgeCfg.en) +
+    "<br>令牌 " + escapeHtml(kfp) + " · 正常速，播前会裁掉首尾静音" +
     (cool ? "<br>⚠️ 刚刚合成失败，正在冷却，暂时退回真人音：" + escapeHtml(edgeLetterFailWhy) : "");
 }
 /* 念一组字母：优先神经语音整句合成（播前裁掉首尾静音）；返回是否用了神经语音 */
@@ -3093,7 +3080,7 @@ function importJSON(e){
    14. 启动
    ============================================================ */
 function bindSettings(){
-  const ids = ["rateCtrl","gapCtrl","repeatWord","repeatList","spellMode","spellTimes","sylGapCtrl","sylRepeatWord","letterSrc",
+  const ids = ["rateCtrl","gapCtrl","repeatWord","repeatList","spellMode","spellTimes","sylGapCtrl","sylRepeatWord",
                "meanOn","meanCount","readExample","exampleTimes","exampleGap",
                "readCn","keepAwake","audioMode"];
   ids.forEach(id => { const el = $(id); if(el) el.addEventListener("change", saveSettings); });
@@ -3101,8 +3088,6 @@ function bindSettings(){
   gapCtrl.oninput  = () => { gapVal.innerText = gapCtrl.value; saveSettings(); };
   const sg = $("sylGapCtrl");
   if(sg) sg.oninput = () => { $("sylGapVal").innerText = sg.value; saveSettings(); };
-  const ls = $("letterSrc");
-  if(ls) ls.addEventListener("change", refreshLetterSrcHint);
   const lt = $("letterSrcTest");
   if(lt) lt.onclick = () => { testLetterLayer(); };
 }
