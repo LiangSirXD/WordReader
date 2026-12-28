@@ -448,7 +448,8 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <p id="loginErr"></p>
       <button onclick="doLogin()" id="loginBtn" style="height:46px;margin-top:2px">登录</button>
       <button class="ghost" onclick="enterAdmin()" style="height:40px;margin-top:8px">以本机 Admin 身份进入</button>
-      <p class="login-unsure">Admin 是本机内置的管理员账号（初始口令 123456），不用同步码；<br>它是你自己的档案，不是老师发的那种学生账号。</p>
+      <p class="login-unsure">Admin 是本机内置的管理员账号（初始口令 123456，可在「管理口令」里改），不用同步码。<br>
+      <a href="javascript:resetAdminPw()">忘记 Admin 口令？重置</a></p>
     </div>
 
     <div class="row" style="margin:0 0 10px">
@@ -1269,10 +1270,10 @@ async function enterAdmin(){
   const p = ensureAdminProf();
   if(!p){ toast("本机还没有档案"); return; }
   let pw = ""; try{ pw = localStorage.getItem(ADMIN_PW_KEY) || ""; }catch(e){}
-  const real = pw || ADMIN_PW_DEFAULT;
-  const a = prompt("进入 Admin（本机管理员账号）\n口令" + (pw ? "" : "（未改过，初始 123456）"), "");
+  const real = String(pw || ADMIN_PW_DEFAULT).trim();
+  const a = prompt("进入 Admin（本机管理员账号）\n口令" + (pw ? "（你之前设过，就是那个 6 位数字）" : "（还没设过，初始 123456）"), "");
   if(a === null) return;
-  if((a || "").trim() !== real){ toast("口令不对"); loginErr("Admin 口令不对"); return; }
+  if((a || "").trim() !== real){ toast("口令不对"); loginErr("Admin 口令不对：用过旧口令就是旧那个，没设过才是 123456"); return; }
   loginErr("");
   adminUnlocked = true;
   try{ sessionStorage.setItem(UNLOCK_KEY, "1"); localStorage.removeItem(LOGOUT_KEY); }catch(e){}
@@ -1293,6 +1294,24 @@ async function enterAdmin(){
   toast("Admin 已进入");
   if(cfg.code){ try{ const row = await fetchCloud(); if(row && row.payload) applyState(row.payload, { dirty: false, skipBackup: true }); }catch(e){} }
   try{ dirSync(false); }catch(e){}
+}
+
+/* 忘了 Admin 口令：用本机任一账号的同步码做验证（纯前端没有别的凭据可用），
+   验证通过就清掉本机口令，回到初始 123456；本机没有任何码时给一次二次确认。 */
+function resetAdminPw(){
+  const codes = profLoad().map(p => p.code).filter(Boolean);
+  const v = prompt("重置 Admin 口令\n请输入本机任一账号的同步码（验证用）\n本机没有同步码就直接留空", "");
+  if(v === null) return;
+  const t = (v || "").trim();
+  if(t){
+    if(!codes.includes(t)){ toast("这个码和本机档案都对不上"); return; }
+  }else{
+    if(!confirm("本机档案没有同步码，没法验证身份。\n确定清空 Admin 口令吗？清空后本机管理视角将没有口令保护。")) return;
+  }
+  try{ localStorage.removeItem(ADMIN_PW_KEY); }catch(e){}
+  try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
+  loginErr("口令已重置为初始 123456，再点一次「以本机 Admin 身份进入」");
+  toast("Admin 口令已重置为 123456");
 }
 
 function profSetRole(){
