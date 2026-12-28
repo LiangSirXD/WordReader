@@ -310,6 +310,18 @@ body[data-theme="dark"] .stage-sheet{background:var(--card);}
 body[data-theme="dark"] code{background:var(--soft2);}
 body[data-theme="dark"] .stage-backdrop{background:rgba(0,0,0,.55);}
 body[data-theme="dark"] .row select,body[data-theme="dark"] input{background:var(--soft);color:var(--ink);}
+/* 深色下所有白底输入框统一压暗，否则白底白字看不见 */
+body[data-theme="dark"] input[type="text"],body[data-theme="dark"] input:not([type]),
+body[data-theme="dark"] select,body[data-theme="dark"] textarea,
+body[data-theme="dark"] #profileSel,body[data-theme="dark"] #codeMask,
+body[data-theme="dark"] #addInput{
+  background:var(--soft);color:var(--ink);border-color:var(--line);
+}
+body[data-theme="dark"] input::placeholder,body[data-theme="dark"] textarea::placeholder{color:var(--muted);}
+/* 动态生成的输入框可能带内联白底，用 !important 兜住深色 */
+body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="dark"] select{
+  background:var(--soft)!important;color:var(--ink)!important;
+}
 
 /* 外观选择卡 */
 .theme-grid{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 6px;}
@@ -411,11 +423,11 @@ body[data-theme="dark"] .row select,body[data-theme="dark"] input{background:var
     <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">👥 账号 <span class="tag" id="roleChip" style="margin-left:6px">学员</span></h3>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:70px">当前账号</label>
-      <select id="profileSel" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff"></select>
+      <select id="profileSel" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)"></select>
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:70px">同步码</label>
-      <code id="codeMask" style="flex:1;min-width:0;padding:8px 10px;background:#f2f4f7;border:1px solid var(--line);border-radius:8px;font-size:13.5px;letter-spacing:.3px">—</code>
+      <code id="codeMask" style="flex:1;min-width:0;padding:8px 10px;background:var(--soft2);border:1px solid var(--line);border-radius:8px;font-size:13.5px;letter-spacing:.3px">—</code>
       <button class="plain" id="eyeBtn" style="padding:8px 12px" onclick="toggleCodeShow()" title="显示 / 隐藏同步码">👁</button>
     </div>
     <div class="row" id="dirRow" style="margin:0 0 10px">
@@ -474,7 +486,7 @@ body[data-theme="dark"] .row select,body[data-theme="dark"] input{background:var
     <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">发音来源</h3>
     <div class="row" style="margin:0">
       <label style="min-width:70px">优先用</label>
-      <select id="audioMode" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+      <select id="audioMode" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
         <option value="auto">自动：本地真人 → 在线 → 机器音</option>
         <option value="local">只用本地真人音</option>
         <option value="online">只用在线真人音（有道）</option>
@@ -488,13 +500,13 @@ body[data-theme="dark"] .row select,body[data-theme="dark"] input{background:var
     <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">例句与释义音色（机器音）</h3>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:70px">英文</label>
-      <select id="ttsVoiceEn" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+      <select id="ttsVoiceEn" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
         <option value="">自动挑选（优先神经网络音色）</option>
       </select>
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:70px">中文</label>
-      <select id="ttsVoiceZh" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+      <select id="ttsVoiceZh" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
         <option value="">自动挑选</option>
       </select>
     </div>
@@ -513,19 +525,19 @@ body[data-theme="dark"] .row select,body[data-theme="dark"] input{background:var
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">地址</label>
-      <input id="edgeUrl" placeholder="https://xxx.duckdns.org" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff" />
+      <input id="edgeUrl" placeholder="https://xxx.duckdns.org" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)" />
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">备用地址</label>
-      <input id="edgeUrl2" placeholder="主地址不通时自动用它（可留空）" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff" />
+      <input id="edgeUrl2" placeholder="主地址不通时自动用它（可留空）" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)" />
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">令牌</label>
-      <input id="edgeKey" placeholder="代理的访问令牌" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff" />
+      <input id="edgeKey" placeholder="代理的访问令牌" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)" />
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">英文</label>
-      <select id="edgeVoiceEn" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+      <select id="edgeVoiceEn" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
         <option value="en-US-AriaNeural">Aria（女 · 美音 · 自然）</option>
         <option value="en-US-GuyNeural">Guy（男 · 美音）</option>
         <option value="en-US-JennyNeural">Jenny（女 · 美音）</option>
@@ -536,7 +548,7 @@ body[data-theme="dark"] .row select,body[data-theme="dark"] input{background:var
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">中文</label>
-      <select id="edgeVoiceZh" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:#fff">
+      <select id="edgeVoiceZh" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
         <option value="zh-CN-YunxiNeural">云希（男 · 普通话）</option>
         <option value="zh-CN-XiaoxiaoNeural">晓晓（女 · 普通话）</option>
         <option value="zh-CN-YunyangNeural">云扬（男 · 播报）</option>
