@@ -472,7 +472,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button id="btnResetPw" onclick="resetPwOf()"><b>重置当前账号密码</b><span>给选中的学生生成新密码，显示一次</span></button>
       <button id="btnUnlock" onclick="toggleManage()"><b>管理口令</b><span>老师 / 管理员视角需要口令</span></button>
       <button id="btnRole" onclick="profSetRole()"><b>设定身份</b><span>学员 / 老师 / 管理员</span></button>
-      <button id="btnNew" onclick="profNew()"><b>新建学员账号</b><span>给一个学生开一套独立的词库与同步码</span></button>
+      <button id="btnNew" onclick="profNew()"><b>新建学员账号</b><span>给她开一套独立词库，密码自动生成</span></button>
       <button id="btnRename" onclick="profRename()"><b>改名</b><span>只改显示名，不动数据</span></button>
       <button id="btnBind" onclick="profBindCode()"><b>绑定 / 更换同步码</b><span>把账号接到云端某一份数据</span></button>
       <button class="warn" id="btnDel" onclick="profDelete()"><b>删除账号</b><span>只删本机存档，云端数据不动</span></button>
@@ -501,7 +501,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
         <span>换手机、换浏览器时，用它接回原来的数据</span>
       </button>
     </div>
-    <p class="hint">同步码就是你的身份：两台设备用同一个码，就是同一份词库。<br>生成的码别发给别人——谁拿到，谁就能读写你的数据。</p>
+    <p class="hint">高级区，只有本机管理员看得到：同步码只是「数据钥匙」，登录时程序自动用它取数，平时不用管。<br>两台设备看到同一份词库，靠的是登录同一个账号，不用抄码。</p>
   </div>
 
   <div class="card">
@@ -1300,7 +1300,7 @@ async function doLogin(){
 }
 
 function doLogout(){
-  if(!confirm("退出登录？\n本机的这份存档会留着，云端数据不动；\n下次用姓名 + 同步码再登录即可。")) return;
+  if(!confirm("退出登录？\n本机的这份存档会留着，云端数据不动；\n下次用姓名 + 密码再登录即可。")) return;
   try{ localStorage.setItem(LOGOUT_KEY, "1"); }catch(e){}
   adminUnlocked = false;
   try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
