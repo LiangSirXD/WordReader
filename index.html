@@ -507,9 +507,9 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   <div class="card">
     <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">同步操作</h3>
     <div class="btn-group">
-      <button class="primary" id="btnSyncUp" onclick="pushCloud(true)">
+      <button class="primary" id="btnSyncUp" onclick="uploadAsk()">
         <b>上传我的改动</b>
-        <span>平常改完会自动同步；这个用来马上推一次。只增不删，云端已有的不动</span>
+        <span>上传前会让你选「覆盖云端」还是「合并」，不会闷着动云端</span>
       </button>
       <button id="btnSyncMerge" onclick="mergeCloud()">
         <b>与云端合并</b>
@@ -806,6 +806,21 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
         <button onclick="applySelected()">使用选中这条</button>
       </div>
     </section>
+  </div>
+</div>
+
+<!-- 上传方式选择：覆盖 / 合并 -->
+<div id="upModal" class="sheet hidden">
+  <div class="sheet-body">
+    <h4>怎么传上去？</h4>
+    <p class="tips">本机现在 <b id="upLocalInfo">—</b>。<br>云端那份 <b id="upCloudInfo">正在查…</b>。</p>
+    <div class="grid2" style="margin-top:12px">
+      <button class="primary" id="btnUpOverwrite" onclick="pickUpload('overwrite')">覆盖云端</button>
+      <button onclick="pickUpload('merge')">合并上传</button>
+      <button class="ghost" style="grid-column:1/-1" onclick="pickUpload(null)">取消</button>
+    </div>
+    <p class="tips" id="upTipOverwrite" style="margin-top:10px">覆盖＝云端完全换成这台机器的这份，云端原来多出来的词会没有（会先在本机留一份备份）。</p>
+    <p class="tips" id="upTipMerge">合并＝两边取并集，谁都不删。</p>
   </div>
 </div>
 
@@ -3544,6 +3559,81 @@ function syncBusy(on, label){
   if(on){ b.__old = b.__old || b.innerHTML; b.innerHTML = "<b>" + (label || "上传中…") + "</b><span>正在和云端通信，请稍等</span>"; b.disabled = true; }
   else { if(b.__old) b.innerHTML = b.__old; b.disabled = false; }
 }
+/* 写云端：慢网络自动重试一次；超时给到 40 秒，别一会儿就断 */
+async function postRow(row){
+  const body = JSON.stringify(row);
+  let lastErr = null;
+  for(let i = 0; i < 2; i++){
+    try{
+      const r = await fetchTO(apiBase(), {
+        method: "POST",
+        headers: Object.assign(hdrs(), { "Prefer": "resolution=merge-duplicates,return=minimal" }),
+        body: body
+      }, 40000);
+      if(!r.ok) throw new Error(String(await r.text()).slice(0, 120));
+      return true;
+    }catch(e){ lastErr = e; if(i === 0) await new Promise(r2 => setTimeout(r2, 1500)); }
+  }
+  throw lastErr;
+}
+
+/* 上传方式选择：先把两边情况摆清楚，再让人选覆盖还是合并 */
+async function uploadAsk(){
+  if(!cloudReady() && !fixCloudCfg()){ toast("没取到同步码，请重新登录一次"); return; }
+  const m = $("upModal");
+  if(!m){ pushCloud(true); return; }
+  const li = $("upLocalInfo");
+  if(li) li.innerText = (masterWords || []).length + " 个词 · 例句 " + Object.keys(examples || {}).length + " 组";
+  /* 覆盖是破坏性操作，只给老师 / 管理员；学员只会「合并上传」 */
+  const bo = $("btnUpOverwrite"); if(bo) bo.style.display = isManager() ? "" : "none";
+  const to = $("upTipOverwrite"); if(to) to.style.display = isManager() ? "" : "none";
+  const ci = $("upCloudInfo"); if(ci) ci.innerText = "正在查…";
+  m.classList.remove("hidden");
+  try{
+    const row = await fetchCloud();
+    if(ci) ci.innerText = row
+      ? ((row.payload.masterWords || []).length + " 个词 · 例句 " + Object.keys(row.payload.examples || {}).length + " 组 · " + fmt(new Date(row.updated_at).getTime()))
+      : "还没有这份数据（会新建）";
+  }catch(e){
+    if(ci) ci.innerText = "拉不到（" + String(e.message || e).slice(0, 40) + "）";
+  }
+}
+function pickUpload(mode){
+  const m = $("upModal"); if(m) m.classList.add("hidden");
+  if(!mode) return;
+  if(mode === "overwrite") pushCloudOverwrite(true); else pushCloud(true);
+}
+
+/* 覆盖式上传：云端直接换成这台机器这份。先在本机留一份云端旧数据，后悔能捞回来 */
+async function pushCloudOverwrite(manual){
+  if(manual){ syncBusy(true, "覆盖中…"); syncOpNote("⏳ 正在用本机覆盖云端…"); }
+  if(!(cloudReady() || fixCloudCfg())){
+    if(manual){ syncBusy(false); syncOpNote("⚠️ 这台设备还没对上云端（没取到同步码）。退出登录后重新登录一次即可。"); toast("没取到同步码，请重新登录一次"); }
+    return false;
+  }
+  try{
+    const old = await fetchCloud().catch(() => null);
+    if(old && old.payload){ try{ localStorage.setItem("wr_cloud_prev", JSON.stringify(old)); }catch(e){} }
+  }catch(e){}
+  const local = collectState();
+  local.savedBy = adminUnlocked ? "teacher" : "student";
+  try{
+    await postRow([{ code: cfg.code, payload: local, updated_at: new Date().toISOString() }]);
+    meta.dirty = false; meta.cloudAt = Date.now();
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    localStorage.setItem("wr_cloud_backup", JSON.stringify(local));
+    refreshStatus("✅ 已覆盖云端 " + fmt(meta.cloudAt));
+    syncOpNote("✅ 已覆盖云端 " + fmt(meta.cloudAt) + " · 云端现在就是本机这 " + (local.masterWords || []).length + " 个词 · 例句 " + Object.keys(local.examples || {}).length + " 组");
+    if(manual){ syncBusy(false); toast("云端已换成这台机器的这份"); }
+    return true;
+  }catch(err){
+    refreshStatus("⚠️ 覆盖失败：" + String(err.message || err).slice(0, 100));
+    syncOpNote("⚠️ 覆盖失败：" + String(err.message || err).slice(0, 120));
+    if(manual){ syncBusy(false); toast("覆盖失败，看下面那行提示"); }
+    return false;
+  }
+}
+
 async function pushCloud(manual){
   /* 手动点按钮时的反馈：先把按钮变成"上传中"，再在卡片里写一行结果，避免"点了没反应"的错觉 */
   if(manual){ syncBusy(true); syncOpNote("⏳ 正在上传…"); }
@@ -3565,14 +3655,8 @@ async function pushCloud(manual){
   const local = collectState();
   local.savedBy = adminUnlocked ? "teacher" : "student";
   const payload = (remote && remote.payload) ? mergePayload(remote.payload, local) : local;
-  const row = [{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }];
   try{
-    const r = await fetchTO(apiBase(), {
-      method: "POST",
-      headers: Object.assign(hdrs(), { "Prefer": "resolution=merge-duplicates,return=minimal" }),
-      body: JSON.stringify(row)
-    }, 25000);
-    if(!r.ok) throw new Error(await r.text());
+    await postRow([{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }]);
     if(pushTimer){ clearTimeout(pushTimer); pushTimer = null; }
     meta.dirty = false;
     meta.cloudAt = Date.now();
@@ -3795,7 +3879,7 @@ async function pullCloud(manual){
   }
 }
 
-async function mergeCloud(){
+async function mergeCloud(quiet){
   if(!cloudReady() && !fixCloudCfg()){ toast("没取到同步码，请重新登录一次"); return; }
   try{
     const row = await fetchCloud();
@@ -3827,9 +3911,10 @@ async function mergeCloud(){
 
     writeLocal(true);
     render();
-    toast("已合并，单词库新增 " + (masterWords.length - before) + " 个");
+    if(!quiet) toast("已合并，单词库新增 " + (masterWords.length - before) + " 个");
     await pushCloud(false);
     refreshStatus("✅ 已合并并回传");
+    if(quiet) syncOpNote("✅ 启动时已和云端对齐 · 本机 " + (masterWords || []).length + " 个词");
   }catch(err){
     refreshStatus("⚠️ 合并失败：" + String(err.message || err).slice(0, 100));
   }
@@ -4074,7 +4159,9 @@ function init(){
   if(cloudReady()){
     (async () => {
       if(meta.dirty) await pushCloud(false);
-      await pullCloud(false);
+      /* 启动时只做「并集合并」，绝不直接拿云端盖本机：
+         以前这里调 pullCloud，云端是空的那一次就把本机词库洗掉了 */
+      await mergeCloud(true);
     })();
   }
 }
