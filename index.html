@@ -508,8 +508,8 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">同步操作</h3>
     <div class="btn-group">
       <button class="primary" id="btnSyncUp" onclick="pushCloud(true)">
-        <b>立即上传（本机 → 云端）</b>
-        <span>把本机数据整体覆盖到云端，适合刚改完想马上备份</span>
+        <b>上传我的改动</b>
+        <span>平常改完会自动同步；这个用来马上推一次。只增不删，云端已有的不动</span>
       </button>
       <button id="btnSyncMerge" onclick="mergeCloud()">
         <b>与云端合并</b>
@@ -1539,10 +1539,10 @@ function profRender(){
   const roleNow = cur ? profRole(cur) : "";
   const ub0 = $("btnUnlock");
   if(ub0) ub0.style.display = ((mgr || localMode) && on && roleNow !== "student") ? "" : "none";
-  /* 同步操作：上传 / 合并是「写云端」，只给老师和管理员；
-     学员只留一个「从云端拉取」—— 学生真需要自救时，把云端那份拿下来就够了 */
-  ["btnSyncUp", "btnSyncMerge"].forEach(id => { const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none"; });
-  const bp = $("btnSyncPull"); if(bp) bp.style.display = on ? "" : "none";
+  /* 同步操作：上传是「只增不删」的合并式写云端，学生自己也要能推自己新加的词；
+     「与云端合并」是给老师/管理员做双向对齐用的，学生不需要 */
+  ["btnSyncMerge"].forEach(id => { const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none"; });
+  ["btnSyncUp", "btnSyncPull"].forEach(id => { const b = $(id); if(b) b.style.display = on ? "" : "none"; });
   /* 自建代理的地址 / 备用地址 / 令牌：密钥级配置，学员不给看也不给改 */
   const tts = $("ttsAdvRows"); if(tts) tts.style.display = (mgrBtn || localMode) ? "" : "none";
   const dr = $("dirRow"); if(dr) dr.style.display = (mgrBtn && adminRole) ? "" : "none";
