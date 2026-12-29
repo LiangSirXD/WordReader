@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>使用帮助 · 单词朗读</title>
+<style>
+/* 独立帮助页：不依赖主程序脚本，手机上也能正常排版 */
+:root{
+  --bg:#f4f6f9; --card:#fff; --ink:#1b1f24; --ink2:#3c4450; --sub:#7b8494;
+  --line:#e3e7ee; --blue:#1a73e8; --blue-soft:#e8f0fe; --green:#137a4b;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#14171b; --card:#1d2127; --ink:#eef1f5; --ink2:#c8ced8; --sub:#98a2b3;
+         --line:#2c323b; --blue:#7fb2f2; --blue-soft:#22303f; --green:#4cc38a; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.75;font-size:16px}
+.wrap{max-width:760px;margin:0 auto;padding:18px 16px 64px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.top h1{font-size:20px;margin:0;flex:1}
+.back{background:var(--blue-soft);color:var(--blue);border:none;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:12px 0}
+h2{font-size:17px;margin:26px 4px 8px}
+h3{font-size:15px;margin:18px 0 4px;color:var(--ink2)}
+p{margin:8px 0}
+ul,ol{margin:8px 0 8px 22px;padding:0}
+li{margin:6px 0}
+.sub{color:var(--sub);font-size:13.5px}
+code{background:var(--blue-soft);color:var(--blue);padding:1px 6px;border-radius:5px;font-size:13.5px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.toc a{background:var(--blue-soft);color:var(--blue);text-decoration:none;padding:6px 12px;border-radius:999px;font-size:13.5px}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:14.5px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--sub);font-weight:600;font-size:13.5px}
+.tip{background:var(--blue-soft);border-left:3px solid var(--blue);border-radius:0 10px 10px 0;padding:10px 12px;margin:12px 0;font-size:14.5px;color:var(--ink2)}
+.tag{display:inline-block;background:var(--green);color:#fff;border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:600}
+hr{border:none;border-top:1px solid var(--line);margin:22px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <h1>❓ 使用帮助</h1>
+    <a class="back" href="index.html">返回应用</a>
+  </div>
+  <p class="sub">单词朗读 · 常用操作、账号与同步、声音怎么出</p>
+
+  <div class="toc">
+    <a href="#basic">怎么用</a>
+    <a href="#edit">改例句和释义</a>
+    <a href="#account">账号与角色</a>
+    <a href="#sync">云同步</a>
+    <a href="#voice">发音来源</a>
+    <a href="#ms">微软语音（彩蛋）</a>
+    <a href="#neural">神经网络语音</a>
+    <a href="#io">导入导出</a>
+    <a href="#faq">常见问题</a>
+  </div>
+
+  <h2 id="basic">1. 怎么用</h2>
+  <div class="card">
+    <ol>
+      <li>在「朗读列表管理」页的输入框打一个单词，回车或点右边的「➕ 加入单词库」，词就进了<b>单词库</b>。</li>
+      <li>点词卡上的 <b>＋</b>，把词放进<b>朗读列表</b>（真正要读的那一份）。点「已在表」可以再点掉。</li>
+      <li>点朗读列表标题右边的「▶ 全部朗读」，进入沉浸朗读屏；屏幕上方的进度、右下角的按钮用来暂停 / 下一个。</li>
+      <li>朗读时可以标 <b>会</b> / <b>不会</b>；朗读列表上方的筛选按钮能只看「会」或「不会」的词。</li>
+    </ol>
+    <p class="sub">单词库＝库房，朗读列表＝这一轮要听的单子。排序可选「最新在上」或「A → Z」。两个列表都能点标题右侧的「收起 / 展开」折叠。</p>
+  </div>
+
+  <h2 id="edit">2. 改例句和释义</h2>
+  <div class="card">
+    <p>点词卡上的 <b>✎</b> 打开编辑面板，里面分三块，各自独立保存：</p>
+    <ul>
+      <li><b>中文释义</b>：可以写多条，朗读时按「释义条数」设置取前面几条。</li>
+      <li><b>拼写分割</b>：把单词切成发音块（如 en·com·pass），拼读就是按这些块发声。</li>
+      <li><b>例句</b>：最多 5 条，中英各一行；有例句的词卡，✎ 图标是绿色的。</li>
+    </ul>
+    <p class="sub">拼读采用英式发音，音素用 48 个音标音频，字母层用 26 个字母名音频。想知道某个词的实际切法，点「音标点读」页看。</p>
+  </div>
+
+  <h2 id="account">3. 账号与角色</h2>
+  <div class="card">
+    <p>在「同步设置」页第一张卡里登录：<b>姓名 + 密码</b>。没登录也能用，所有数据存在本机，只是不能跨设备同步。</p>
+    <table>
+      <tr><th>角色</th><th>能做什么</th></tr>
+      <tr><td><span class="tag">学员</span></td><td>只看得到自己的账号和词库；能加词、改例句、标记会 / 不会；能从云端重新下载、上传自己的改动。</td></tr>
+      <tr><td><b>教师</b></td><td>可以新建学员账号（只能建学员），能看到自己建的全部账号；可以替学员准备单词、分割和例句。</td></tr>
+      <tr><td><b>管理员</b></td><td>最高权限：建号时可指定角色，能看全部账号、重置任何人的密码。</td></tr>
+    </table>
+    <p class="sub">密码存在总册里，只保存加盐散列。新建账号时会给出初始密码，显示一次，之后可以改。</p>
+    <div class="tip">忘了密码：在登录卡里点「忘了密码？恢复内置管理员」，用管理员口令恢复。管理员口令是本机的总钥匙，别告诉学员。</div>
+  </div>
+
+  <h2 id="sync">4. 云同步</h2>
+  <div class="card">
+    <p>登录后，词库、朗读列表、例句、释义、拼写分割、学习标记会自动跟云端对齐。平常不用管，必要时手动推一次：</p>
+    <ul>
+      <li><b>上传我的改动</b>：先弹窗告诉你「本机多少词 / 云端多少词」，再让你选
+        <ul>
+          <li><b>覆盖云端</b>：云端完全换成这台机器的内容，云端多出来的词会没有（会先在本机留一份备份）。只有老师 / 管理员有这一项。</li>
+          <li><b>合并上传</b>：两边取并集，谁都不删。学员日常就用这个。</li>
+        </ul>
+      </li>
+      <li><b>从云端重新下载</b>：把云端这份整份拉下来盖过本机（会先自动备份本机）。换设备、怀疑本机乱了时用。</li>
+    </ul>
+    <p class="sub">上传前会先读一次云端；读不到就不上传，免得把老师备的课冲掉。慢网络下会自动重试一次，卡片底部那行会写明成功或失败原因。</p>
+    <div class="tip">打开页面时是「取并集」，不会拿云端盖本机——云端是空的时候，本机的词不会被洗掉，反而会推上去。</div>
+  </div>
+
+  <h2 id="voice">5. 发音来源</h2>
+  <div class="card">
+    <p>「发音来源」决定<b>单词本身</b>怎么读，按优先顺序往下退：</p>
+    <ol>
+      <li><b>本地真人音</b>：<code>audio/words/</code> 里的 mp3（近两万个词），最稳、离线也能用。</li>
+      <li><b>在线真人音</b>：有道词典的发音接口，需要联网，偶尔会被拦。</li>
+      <li><b>机器合成音</b>：下面两套语音，先代理、再系统。</li>
+    </ol>
+    <p class="sub">四个选项：自动（三级往下退）/ 只用本地真人音 / 只用在线真人音 / 只用机器合成音。例句和释义不走这里，它们固定走机器音。</p>
+  </div>
+
+  <h2 id="ms">6. 微软语音（彩蛋）</h2>
+  <div class="card">
+    <p>设置页里那块收着的「微软语音」，是浏览器自带的语音合成：音色表由你的浏览器提供，不用配置。</p>
+    <ul>
+      <li>电脑上用 Edge，能列出几十个微软音色，名字带 <b>Natural</b> 的最像真人。</li>
+      <li>中文里还有方言音色（陕西话、河南话、东北话、四川话等），选中后释义和中文例句就用那个口音念。</li>
+      <li>它只在<b>没开代理</b>时生效；代理开着时会被代理顶掉，代理失败才轮到它。</li>
+      <li>手机上基本只有系统机械音，选谁都差不多；这台设备没有音色时会自动退回自动挑选，不会没声音。</li>
+    </ul>
+    <p class="sub">音色选择会跟着账号设置同步，所以老师给某个学员调过口音，他登录后就是那个味道——但他页面上这块是收着的，得点「展开」才看得到。</p>
+  </div>
+
+  <h2 id="neural">7. 神经网络语音（自建代理）</h2>
+  <div class="card">
+    <p>自己搭的一台语音代理（<code>tts-server</code>），把例句和释义改成用 Edge 神经网络音色念。它排在系统音色前面：</p>
+    <ol>
+      <li>开关打开、地址和令牌都填了 → 请求代理合成，用下面选定的音色（英文 Aria、Sonia 等；中文云希、晓晓等）。</li>
+      <li>代理不通、超时或开关关着 → 退回上面的「微软语音」系统音色。</li>
+      <li>两者都没有 → 没声音。</li>
+    </ol>
+    <p>好处是手机和电脑听到的是同一批音色，而且：</p>
+    <ul>
+      <li><b>合成过的句子缓存在本机</b>，第二次秒开，断网也能听；</li>
+      <li>语速用播放倍率调，手机系统引擎限制不了它；</li>
+      <li>可以配主地址 + 备用地址，主的不通自动换。</li>
+    </ul>
+    <p class="sub">填好后点「测试代理」会念一句英文一句中文并报延迟。正常情况下不用清语音缓存。</p>
+    <div class="tip">一句话区别：微软语音是「向浏览器要声音」，受设备限制；神经网络语音是「向自己要声音」，手机电脑一个样，还能缓存。</div>
+  </div>
+
+  <h2 id="io">8. 导入导出</h2>
+  <div class="card">
+    <ul>
+      <li><b>朗读列表管理 → 页面底部「导入 / 导出词库」</b>：纯词表 TXT，两列「单词 + 音标」，导出文件名带当天日期；导入每行一个词，音标可省略。</li>
+      <li><b>同步设置 → 整站备份 / 恢复</b>：完整 JSON，含词库、朗读列表、例句、释义、音标、设置；换设备、重装时用它恢复（导入会合并，不会清掉现有数据）。</li>
+    </ul>
+  </div>
+
+  <h2 id="faq">9. 常见问题</h2>
+  <div class="card">
+    <h3>点了朗读没声音</h3>
+    <p>先看「发音来源」是不是被设成了「只用本地真人音」而这个词没有本地音频；再确认手机没静音、音量不是 0。iOS 需要在页面上先点一下才能出声。</p>
+
+    <h3>手机和电脑词库不一样</h3>
+    <p>多半是没登录同一个账号，或者上次同步没成功。登录后打开页面会自动取并集；实在不一致就点「从云端重新下载」。</p>
+
+    <h3>上传卡住 / 报错</h3>
+    <p>看「同步操作」卡片底部那行提示：写的是「先读云端失败」就是网络问题，换个时间或开代理再试；写的是「超时」通常是网络慢，重试一次一般就过。</p>
+
+    <h3>例句突然不显示了</h3>
+    <p>例句有新旧两种存法，程序读到会自动转成认识的样子。如果还不显示，刷新一次页面（Ctrl + Shift + R）。</p>
+
+    <h3>换电脑怎么办</h3>
+    <p>在新设备上打开应用，直接登录同一账号，词库会自动从云端拉下来，不用记同步码。</p>
+  </div>
+
+  <hr>
+  <p class="sub" style="text-align:center">纯前端 PWA · 真人音频 19,626 个（48k 单声道）· 音标 48 个</p>
+
+</div>
+</body>
+</html>

@@ -510,7 +510,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <p class="hint">高级区，只有本机管理员看得到：同步码只是「数据钥匙」，登录时程序自动用它取数，平时不用管。<br>两台设备看到同一份词库，靠的是登录同一个账号，不用抄码。</p>
   </div>
 
-  <div class="card">
+  <div class="card" id="syncOpCard">
     <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">同步操作</h3>
     <div class="btn-group">
       <button class="primary" id="btnSyncUp" onclick="uploadAsk()">
@@ -530,7 +530,11 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   </div>
 
   <div class="card">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">发音来源</h3>
+    <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
+      <h3 class="sec" style="margin:0;color:var(--ink);flex:1">发音来源</h3>
+      <button class="foldbtn" id="srcFold" onclick="toggleFold('src')">展开 ▾</button>
+    </div>
+    <div id="srcBody" class="hidden">
     <div class="row" style="margin:0">
       <label style="min-width:70px">优先用</label>
       <select id="audioMode" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
@@ -541,6 +545,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       </select>
     </div>
     <p class="hint">本地音来自 <code>audio/words/</code>；语速统一用 playbackRate 调节，不受手机系统引擎限制。</p>
+    </div>
   </div>
 
   <div class="card">
@@ -570,7 +575,11 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   </div>
 
   <div class="card">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">神经网络语音（自建代理）</h3>
+    <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
+      <h3 class="sec" style="margin:0;color:var(--ink);flex:1">神经网络语音（自建代理）</h3>
+      <button class="foldbtn" id="edgeFold" onclick="toggleFold('edge')">展开 ▾</button>
+    </div>
+    <div id="edgeBody" class="hidden">
     <div class="row" style="margin:0 0 10px">
       <label style="flex:1">启用：例句、释义改走 Edge 神经网络音色</label>
       <input type="checkbox" id="edgeOn" />
@@ -614,21 +623,34 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button onclick="clearTtsCache()"><b>清空语音缓存</b><span>缓存存在本机，正常情况下不用清</span></button>
     </div>
     <p class="hint" id="edgeHint">合成过的句子会存在本机，第二次秒开、离线也能听。<br>代理不通时会自动退回上面的系统音色，不会没声音。</p>
+    </div>
   </div>
 
   <div class="card">
-    <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">整站备份 / 恢复</h3>
+    <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
+      <h3 class="sec" style="margin:0;color:var(--ink);flex:1">整站备份 / 恢复</h3>
+      <button class="foldbtn" id="bakFold" onclick="toggleFold('bak')">展开 ▾</button>
+    </div>
+    <div id="bakBody" class="hidden">
     <div class="btn-group">
       <button onclick="exportJSON()"><b>导出完整 JSON</b><span>整站备份：词库、朗读列表、例句、释义、音标、设置全都在内</span></button>
       <button onclick="document.getElementById('importJson').click()"><b>导入并合并 JSON</b><span>换手机、重装系统靠它恢复（会先自动备份当前数据）</span></button>
     </div>
     <input type="file" id="importJson" accept=".json,application/json" style="display:none" onchange="importJSON(event)">
     <p class="hint">想要纯词表（只有单词和音标）请到「朗读列表管理」页，那里有 TXT 导入导出。</p>
+    </div>
   </div>
 
   <div class="card">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">关于</h3>
-    <p class="hint" style="margin:0">纯前端 PWA，数据默认存本机浏览器，可选云同步。<br>真人音频 19,626 个（48k 单声道），音标 48 个。</p>
+    <a href="help.html" target="_blank" rel="noopener"
+       style="display:flex;align-items:center;gap:10px;padding:14px 2px;color:var(--ink);text-decoration:none">
+      <span style="font-size:18px;line-height:1">❓</span>
+      <span style="flex:1;min-width:0">
+        <b style="display:block;font-size:15px;line-height:1.5">使用帮助</b>
+        <span style="display:block;font-size:12.5px;color:var(--sub);line-height:1.6">常用操作、账号与同步、语音与音色，都在这一页里（新窗口打开）</span>
+      </span>
+      <span style="color:var(--blue);font-size:18px">›</span>
+    </a>
   </div>
 </section>
 
@@ -1583,6 +1605,8 @@ function profRender(){
      「与云端合并」是给老师/管理员做双向对齐用的，学生不需要 */
   ["btnSyncMerge"].forEach(id => { const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none"; });
   ["btnSyncUp", "btnSyncPull"].forEach(id => { const b = $(id); if(b) b.style.display = on ? "" : "none"; });
+  /* 没对上云端时整张「同步操作」卡是空的，干脆连卡一起收掉 */
+  const soc = $("syncOpCard"); if(soc) soc.style.display = on ? "" : "none";
   /* 自建代理的地址 / 备用地址 / 令牌：密钥级配置，学员不给看也不给改 */
   const tts = $("ttsAdvRows"); if(tts) tts.style.display = (mgrBtn || localMode) ? "" : "none";
   const dr = $("dirRow"); if(dr) dr.style.display = (mgrBtn && adminRole) ? "" : "none";
@@ -1959,7 +1983,8 @@ function setSort(m){
   render();
 }
 
-const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"], ttsvoice: ["ttsVoiceBody", "ttsVoiceFold"], io: ["ioBody", "ioFold"] };
+const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"], ttsvoice: ["ttsVoiceBody", "ttsVoiceFold"], io: ["ioBody", "ioFold"],
+  src: ["srcBody", "srcFold"], edge: ["edgeBody", "edgeFold"], bak: ["bakBody", "bakFold"] };
 
 function applyFoldState(kind, closed){
   const [bodyId, btnId] = FOLD_MAP[kind];
@@ -1991,6 +2016,10 @@ function initLibUi(){
   applyFoldState("ttsvoice", st.ttsvoice !== 0);
   /* 导入/导出：默认收起，放在最底下不挡视线 */
   applyFoldState("io", st.io !== 0);
+  /* 设置页里的几块默认都收起来，页面一眼清爽；点开过就记住 */
+  applyFoldState("src", st.src !== 0);
+  applyFoldState("edge", st.edge !== 0);
+  applyFoldState("bak", st.bak !== 0);
   $("sortTime").classList.toggle("on", sortMode === "time");
   $("sortAlpha").classList.toggle("on", sortMode === "alpha");
 }
@@ -2293,8 +2322,7 @@ function refreshEdgeHint(){
     el.innerHTML = "还没填地址或令牌，这会儿仍然走系统音色。";
     return;
   }
-  el.innerHTML = "已启用：" + edgeUrls().map(escapeHtml).join(" → ") + "<br>英文 " + escapeHtml(edgeCfg.en) + " · 中文 " + escapeHtml(edgeCfg.zh) +
-    "<br>合成过的句子会存在本机，第二次秒开、离线也能听；代理不通会自动退回系统音色。";
+  el.innerHTML = "已接通。<br>合成过的句子会存在本机，第二次秒开、离线也能听；代理不通会自动退回系统音色。";
 }
 function edgeVoiceFor(lang){ return isZh(lang) ? edgeCfg.zh : edgeCfg.en; }
 /* 0.9 倍速 → "-10%"；按 5% 取整，避免缓存被无数近似语速撑爆 */
