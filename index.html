@@ -3559,8 +3559,21 @@ function syncBusy(on, label){
   if(on){ b.__old = b.__old || b.innerHTML; b.innerHTML = "<b>" + (label || "上传中…") + "</b><span>正在和云端通信，请稍等</span>"; b.disabled = true; }
   else { if(b.__old) b.innerHTML = b.__old; b.disabled = false; }
 }
-/* 写云端：慢网络自动重试一次；超时给到 40 秒，别一会儿就断 */
+/* 写云端：慢网络自动重试一次；超时给到 40 秒，别一会儿就断
+   顺手把「释义」砍成只有本词库用得到的那些：底表两万条在 means.json 里，
+   没必要每次都往云端搬，否则一份包 300 多 KB，手机端上传就容易卡死 */
+function slimPayload(p){
+  if(!p) return p;
+  try{
+    const keep = new Set(([]).concat(p.masterWords || [], p.readWords || []).map(String));
+    const out = {};
+    Object.keys(p.means || {}).forEach(k => { if(keep.has(k)) out[k] = p.means[k]; });
+    p.means = out;
+  }catch(e){}
+  return p;
+}
 async function postRow(row){
+  (Array.isArray(row) ? row : [row]).forEach(r => slimPayload(r.payload));
   const body = JSON.stringify(row);
   let lastErr = null;
   for(let i = 0; i < 2; i++){
@@ -3654,7 +3667,14 @@ async function pushCloud(manual){
   }
   const local = collectState();
   local.savedBy = adminUnlocked ? "teacher" : "student";
-  const payload = (remote && remote.payload) ? mergePayload(remote.payload, local) : local;
+  let payload;
+  try{
+    payload = (remote && remote.payload) ? mergePayload(remote.payload, local) : local;
+  }catch(err){
+    /* 合并这步出任何岔子都不能把按钮卡在“上传中”：退回「本机这份照原样传」 */
+    payload = local;
+    syncOpNote("ℹ️ 合并云端时出了点问题，这次按本机这份直接上传：" + String(err.message || err).slice(0, 60));
+  }
   try{
     await postRow([{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }]);
     if(pushTimer){ clearTimeout(pushTimer); pushTimer = null; }
@@ -3724,9 +3744,17 @@ function mergePayload(remote, local){
   });
   /* 例句：按 en 去重合并，权威方在前，学生自己加的那几条也留得住 */
   const ex = {};
+  /* 例句有两种存法：老的是数组，新的是 {list:[...]}；这里统一成数组，不然 .concat 会炸 */
+  const exList = v => {
+    if(!v) return [];
+    if(Array.isArray(v)) return v;
+    if(Array.isArray(v.list)) return v.list;
+    if(v.en) return [{ en: v.en, cn: v.cn || "" }];
+    return [];
+  };
   const keys = new Set(Object.keys(boss.examples || {}).concat(Object.keys(other.examples || {})));
   keys.forEach(w => {
-    const bo = (boss.examples || {})[w] || [], so = (other.examples || {})[w] || [];
+    const bo = exList((boss.examples || {})[w]), so = exList((other.examples || {})[w]);
     const seen = new Set(), arr = [];
     bo.concat(so).forEach(e => {
       const k = ((e && e.en) || "").trim();
@@ -3897,7 +3925,8 @@ async function mergeCloud(quiet){
       const theirs = c.examples[k];
       if(!theirs) return;
       let tl = [];
-      if(Array.isArray(theirs.list)) tl = theirs.list;
+      if(Array.isArray(theirs)) tl = theirs;
+      else if(Array.isArray(theirs.list)) tl = theirs.list;
       else if(theirs.en) tl = [{ en: theirs.en, cn: theirs.cn || "" }];
       if(!tl.length) return;
       if(!exList(k).length){
