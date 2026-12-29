@@ -562,6 +562,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <label style="flex:1">启用：例句、释义改走 Edge 神经网络音色</label>
       <input type="checkbox" id="edgeOn" />
     </div>
+    <div id="ttsAdvRows">
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">地址</label>
       <input id="edgeUrl" placeholder="https://xxx.duckdns.org" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)" />
@@ -573,6 +574,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">令牌</label>
       <input id="edgeKey" placeholder="代理的访问令牌" autocomplete="off" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)" />
+    </div>
     </div>
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:58px">英文</label>
@@ -1493,12 +1495,17 @@ function profRender(){
     const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none";
   });
   const bn = $("btnRename"); if(bn) bn.style.display = (on || localMode) ? "" : "none";
-  const ub0 = $("btnUnlock"); if(ub0) ub0.style.display = (mgr || localMode) ? "" : "none";
+  /* 管理视角按钮：学员视角根本不该出现（他没东西可解锁），只有老师/管理员或本机模式才有 */
+  const roleNow = cur ? profRole(cur) : "";
+  const ub0 = $("btnUnlock");
+  if(ub0) ub0.style.display = ((mgr || localMode) && on && roleNow !== "student") ? "" : "none";
+  /* 自建代理的地址 / 备用地址 / 令牌：密钥级配置，学员不给看也不给改 */
+  const tts = $("ttsAdvRows"); if(tts) tts.style.display = (mgrBtn || localMode) ? "" : "none";
   const dr = $("dirRow"); if(dr) dr.style.display = (mgrBtn && adminRole) ? "" : "none";
   const ub = $("btnUnlock");
   if(ub) ub.innerHTML = mgr
     ? "<b>锁定管理</b><span>回到学员视角（不动数据）</span>"
-    : "<b>管理口令</b><span>老师 / 管理员视角需要口令</span>";
+    : "<b>管理视角</b><span>用 Admin 密码解锁全部账号管控</span>";
 }
 /* 首次启动时建出“当前数据就是第一个档案”，老用户不会丢数据 */
 function profInit(){
@@ -1562,6 +1569,11 @@ async function profSwitch(id){
   meta.dirty = false; meta.updatedAt = Date.now(); meta.cloudAt = 0;
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   profSetActive(next.id);
+  /* 切到学员档案就自动退回学员视角：管理按钮、建号、令牌这些不能跟着留在屏幕上 */
+  if(profRole(next) === "student"){
+    adminUnlocked = false;
+    try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
+  }
   profRender();
 
   /* ④ 这个档案有码就以云端为准 */
