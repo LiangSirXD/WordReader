@@ -442,7 +442,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
 <!-- ============ Tab 4：设置 ============ -->
 <section class="panel" id="panel-set">
   <div class="card" id="profileCard">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">👥 账号 <span class="tag" id="roleChip" style="margin-left:6px">学员</span></h3>
+    <h3 class="sec" id="acctTitle" style="margin:0 0 8px;color:var(--ink);cursor:default;-webkit-user-select:none;user-select:none">👥 账号 <span class="tag" id="roleChip" style="margin-left:6px">学员</span></h3>
 
     <!-- 登录态：未登录时这里是姓名 + 同步码 + 登录按钮 -->
     <div id="acctLine">未登录</div>
@@ -453,8 +453,12 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <input id="loginCode" type="password" placeholder="老师给你的初始密码" autocomplete="current-password" spellcheck="false" />
       <p id="loginErr"></p>
       <button onclick="doLogin()" id="loginBtn" style="height:46px;margin-top:2px">登录</button>
-      <p class="login-unsure">本机内置管理员也是一个普通账号：姓名填 <b>Admin</b>，初始密码 <b>123456</b>，在同一个登录框里登。<br>
-      <a href="javascript:resetAdminPw()">忘了 Admin 密码？点这里恢复成 123456</a></p>
+      <!-- 内置管理员提示默认彻底隐藏：公共登录口里露出 Admin / 123456 等于把总钥匙贴门上，
+           想用时连点「👥 账号」标题 5 下展开（老李自己知道手势，学生不会碰到） -->
+      <div id="adminHint" style="display:none">
+        <p class="login-unsure">本机内置管理员也是一个普通账号：姓名填 <b>Admin</b>，初始密码 <b>123456</b>，在同一个登录框里登。<br>
+        <a href="javascript:resetAdminPw()">忘了 Admin 密码？点这里恢复成 123456</a></p>
+      </div>
       <button class="ghost" id="btnLocalLib" onclick="enterLocalLib()" style="height:40px;margin-top:8px">进「本机原词库」（不登录，找回原来的词）</button>
     </div>
 
@@ -1512,6 +1516,26 @@ function resetAdminPw(){
   try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
   loginErr("已恢复：姓名 Admin，密码 123456");
   toast("Admin 密码已恢复为 123456");
+}
+
+/* 隐藏的管理入口：连点「👥 账号」标题 5 下，展开 / 收起内置管理员提示（Admin + 初始密码 + 重置链接）。
+   公共登录口里不出现任何 Admin 字样，避免学员退出后直接照着登进去。 */
+function bindAdminHint(){
+  const t = $("acctTitle"), box = $("adminHint");
+  if(!t || !box || t.__bound) return;
+  t.__bound = true;
+  let n = 0, timer = 0, shown = false;
+  t.addEventListener("click", () => {
+    n++;
+    clearTimeout(timer);
+    timer = setTimeout(() => { n = 0; }, 1500);
+    if(n >= 5){
+      n = 0; clearTimeout(timer);
+      shown = !shown;
+      box.style.display = shown ? "block" : "none";
+      if(shown) toast("管理入口已展开");
+    }
+  });
 }
 
 function profSetRole(){
@@ -4192,17 +4216,21 @@ function init(){
 
   $("wordInput").addEventListener("keydown", ev => { if(ev.key === "Enter") addToMaster(); });
 
-  profInit();                     /* 档案索引：首次自动把当前数据认成一个档案 */
+  bindAdminHint();                /* 连点「👥 账号」标题 5 下才展开内置管理员提示 */
+
   /* 启动时的登录判定：
      · 本机有“已登录的账号”（档案有同步码、且没点过退出登录）→ 直接进主界面，不再要输入；
      · 老师 / 管理员账号登录着，就直接给管理视角（同一会话里手动锁定过则尊重锁定）；
-     · 否则弹登录层；点过「直接进入本机」的老用户不再弹。 */
+     · 否则弹登录层；点过「直接进入本机」的老用户不再弹。
+     注意：管理态必须在 profInit() 之前恢复——profInit() 末尾就会 profRender() 画一遍界面，
+     恢复晚了首绘就是学员视角，得刷新一次才出现管理项。 */
   const cur0 = profCurrent();
   const hasLogin = !!(cur0 && cur0.code) && !loggedOut();
   if(hasLogin && (profRole(cur0) === "admin" || profRole(cur0) === "teacher")){
     let u = null; try{ u = sessionStorage.getItem(UNLOCK_KEY); }catch(e){}
     if(u === null){ adminUnlocked = true; try{ sessionStorage.setItem(UNLOCK_KEY, "1"); }catch(e){} }
   }
+  profInit();                     /* 档案索引：首次自动把当前数据认成一个档案 */
   if(!hasLogin){
     let skip = "1"; try{ skip = localStorage.getItem(SKIP_KEY) || ""; }catch(e){}
     if(skip !== "1") showLogin();
