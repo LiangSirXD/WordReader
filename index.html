@@ -371,21 +371,11 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
 <!-- ============ Tab 1：词库 ============ -->
 <section class="panel on" id="panel-lib">
   <div class="card">
-    <input id="wordInput" placeholder="输入单词，回车加入" autocomplete="off" autocapitalize="off" spellcheck="false" />
-    <div class="grid2" style="margin-top:8px">
-      <button onclick="addToMaster()">➕ 加入单词库</button>
-      <button class="ghost" onclick="readList()">▶ 全部朗读</button>
+    <div style="display:flex;gap:8px;align-items:stretch">
+      <input id="wordInput" placeholder="输入单词，回车加入" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 auto;min-width:0;margin:0" />
+      <button onclick="addToMaster()" style="flex:0 0 auto;padding:0 16px;white-space:nowrap">➕ 加入单词库</button>
     </div>
     <p class="hint">词卡上的 <b>＋</b> 把词加入朗读列表，<b>✎</b> 编辑例句（绿色＝已有例句），<b>✖</b> 删除。</p>
-  </div>
-
-  <div class="card">
-    <div class="grid2">
-      <button onclick="exportTXT()">⬇ 导出词库 TXT</button>
-      <button class="ghost" onclick="document.getElementById('importFile').click()">⬆ 导入词库 TXT</button>
-    </div>
-    <input type="file" id="importFile" accept=".txt" style="display:none" onchange="importTXT(event)">
-    <p class="hint">导出是「单词 + 音标」两列，文件名自动带当天日期；导入每行一个词，音标可省略。</p>
   </div>
 
   <div class="secbar">
@@ -402,6 +392,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   </div>
 
   <div class="secbar">
+    <button class="sortbtn" onclick="readList()" style="font-size:13px;padding:7px 13px;flex:0 0 auto">▶ 全部朗读</button>
     <h3 class="sec">📝 朗读列表（<span id="cntRead">0</span>）</h3>
     <button class="foldbtn" id="readFold" onclick="toggleFold('read')">收起 ▴</button>
   </div>
@@ -415,6 +406,21 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button class="sortbtn"    data-f="unk"  onclick="setReadFilter('unk')">不会</button>
     </div>
     <div id="readList"></div>
+  </div>
+
+  <div class="secbar">
+    <h3 class="sec">📁 导入 / 导出词库</h3>
+    <button class="foldbtn" id="ioFold" onclick="toggleFold('io')">展开 ▾</button>
+  </div>
+  <div id="ioBody" class="hidden">
+    <div class="card">
+      <div class="grid2">
+        <button onclick="exportTXT()">⬇ 导出词库 TXT</button>
+        <button class="ghost" onclick="document.getElementById('importFile').click()">⬆ 导入词库 TXT</button>
+      </div>
+      <input type="file" id="importFile" accept=".txt" style="display:none" onchange="importTXT(event)">
+      <p class="hint">导出是「单词 + 音标」两列，文件名自动带当天日期；导入每行一个词，音标可省略。</p>
+    </div>
   </div>
 </section>
 
@@ -1953,7 +1959,7 @@ function setSort(m){
   render();
 }
 
-const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"], ttsvoice: ["ttsVoiceBody", "ttsVoiceFold"] };
+const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"], ttsvoice: ["ttsVoiceBody", "ttsVoiceFold"], io: ["ioBody", "ioFold"] };
 
 function applyFoldState(kind, closed){
   const [bodyId, btnId] = FOLD_MAP[kind];
@@ -1983,6 +1989,8 @@ function initLibUi(){
   applyFoldState("read", !!st.read);
   /* 微软语音：默认收起（当彩蛋），用户自己点开过就记住 */
   applyFoldState("ttsvoice", st.ttsvoice !== 0);
+  /* 导入/导出：默认收起，放在最底下不挡视线 */
+  applyFoldState("io", st.io !== 0);
   $("sortTime").classList.toggle("on", sortMode === "time");
   $("sortAlpha").classList.toggle("on", sortMode === "alpha");
 }
