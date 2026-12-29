@@ -910,26 +910,32 @@ let cfg = {
 };
 let meta = JSON.parse(localStorage.getItem(META_KEY) || '{"updatedAt":0,"dirty":false}');
 
-/* 旧版例句是 {en,cn}，统一升级成 {list:[{en,cn}]} */
+/* 例句有三种历史存法：{en,cn} / {list:[...]} / 直接一个数组。统一成 {list:[...]} */
 function migrateExamples(){
   Object.keys(examples).forEach(k => {
-    const e = examples[k];
+    let e = examples[k];
     if(!e || typeof e !== "object"){ delete examples[k]; return; }
+    if(Array.isArray(e)){ e = { list: e }; examples[k] = e; }   /* 云端早期写出的是纯数组，这里就地改回来 */
     if(!Array.isArray(e.list)){
       const arr = [];
       if(typeof e.en === "string" && e.en.trim()) arr.push({en:e.en.trim(), cn:String(e.cn||"").trim()});
       e.list = arr;
     }
-    e.list = e.list.filter(x => x && typeof x.en === "string" && x.en.trim());
+    e.list = e.list
+      .filter(x => x && typeof x.en === "string" && x.en.trim())
+      .map(x => ({ en: x.en.trim(), cn: String(x.cn || "").trim() }));
   });
 }
 migrateExamples();
 
-/* 取某词的例句数组（最多两条） */
+/* 取某词的例句数组 */
 function exList(w){
   const e = examples[w];
-  if(!e || !Array.isArray(e.list)) return [];
-  return e.list;
+  if(!e) return [];
+  if(Array.isArray(e)) return e.filter(x => x && x.en);          /* 兜底：万一是数组也照读 */
+  if(Array.isArray(e.list)) return e.list;
+  if(typeof e.en === "string" && e.en.trim()) return [{ en: e.en, cn: e.cn || "" }];
+  return [];
 }
 
 /* ============================================================
@@ -3761,7 +3767,7 @@ function mergePayload(remote, local){
       if(!k || seen.has(k)) return;
       seen.add(k); arr.push(e);
     });
-    if(arr.length) ex[w] = arr;
+    if(arr.length) ex[w] = { list: arr };   /* 跟本地一致用 {list}，免得写回去又成另一种格式 */
   });
   out.examples = ex;
   out.study = local.study || {};
