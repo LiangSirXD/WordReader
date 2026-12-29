@@ -520,6 +520,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
         <span>以云端为准刷新本机，本机改动会先自动备份</span>
       </button>
     </div>
+    <p class="hint" id="syncOpStatus" style="margin:10px 0 0"></p>
   </div>
 
   <div class="card">
@@ -1023,6 +1024,13 @@ function initSteppers(){
 /* ============================================================
    3. 整份状态打包 / 还原（同步与备份的核心单位）
    ============================================================ */
+/* 只保留词库里这些词自己的释义；底表两万条靠 means.json，不必整天往云端搬 */
+function mineOnly(map){
+  const keep = new Set(([]).concat(masterWords || [], readWords || []).map(String));
+  const out = {};
+  for(const k of Object.keys(map || {})){ if(keep.has(k)) out[k] = map[k]; }
+  return out;
+}
 function collectState(){
   return {
     app: APP_SIG, version: 3, savedAt: new Date().toISOString(),
@@ -1030,7 +1038,7 @@ function collectState(){
     phoneticMap: phoneticMap, examples: examples,
     alignOverride: alignOverride,
     phonOverride: phonOverride,
-    means: means,
+    means: mineOnly(means),          /* 释义底表在 means.json 里，云端只带「自己这些词」的释义，别把两万条整表塞上去 */
     study: study,                    /* 学习档案：老版本读到会忽略，不影响兼容 */
     prof: { name: (profCurrent() || {}).name || "", role: profRole(profCurrent()) },
     settings: collectSettings()
@@ -3481,6 +3489,18 @@ function renderIpa(){
    ============================================================ */
 let pushTimer = null;
 
+/* 自愈：老档案/切换档案时可能只丢了 cfg 里那份码，档案里其实还有码。
+   一个学生看不到同步码，如果就这么卡住就彻底没法同步了，所以这里自动补回来。 */
+function fixCloudCfg(){
+  let ch = false;
+  if(!cfg.url || !cfg.key){ cfg.url = cfg.url || DEFAULTS.url; cfg.key = cfg.key || DEFAULTS.key; ch = true; }
+  if(!cfg.code){
+    const c = profCurrent();
+    if(c && c.code){ cfg.code = c.code; ch = true; }
+  }
+  if(ch){ try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){} }
+  return cloudReady();
+}
 function cloudReady(){ return !!(cfg.url && cfg.key && cfg.code); }
 function apiBase(){ return cfg.url.replace(/\/+$/, "") + "/rest/v1/wr_sync"; }
 function hdrs(){
@@ -3518,21 +3538,40 @@ function schedulePush(){
   pushTimer = setTimeout(() => pushCloud(false), 2500);
 }
 
+function syncOpNote(s){ const e = $("syncOpStatus"); if(e) e.innerText = s || ""; }
+function syncBusy(on, label){
+  const b = $("btnSyncUp"); if(!b) return;
+  if(on){ b.__old = b.__old || b.innerHTML; b.innerHTML = "<b>" + (label || "上传中…") + "</b><span>正在和云端通信，请稍等</span>"; b.disabled = true; }
+  else { if(b.__old) b.innerHTML = b.__old; b.disabled = false; }
+}
 async function pushCloud(manual){
-  if(!cloudReady()){ if(manual) toast("先填同步码"); return null; }
-  /* 先拉云端再合再写：本机与云端都不丢东西，尤其不丢学习进度 */
-  let remote = null;
-  try{ remote = await fetchCloud(); }catch(e){}
+  /* 手动点按钮时的反馈：先把按钮变成"上传中"，再在卡片里写一行结果，避免"点了没反应"的错觉 */
+  if(manual){ syncBusy(true); syncOpNote("⏳ 正在上传…"); }
+  const go = cloudReady() || fixCloudCfg();
+  if(!go){
+    if(manual){ syncBusy(false); syncOpNote("⚠️ 这台设备还没对上云端（没取到同步码）。到「同步设置」第一张卡退出登录，再重新登录一次即可。"); toast("没取到同步码，请重新登录一次"); }
+    return null;
+  }
+  /* 先拉云端再合再写：本机与云端都不丢东西，尤其不丢学习进度。
+     但「拉不到云端」绝不能当成「云端是空的」直接写上去——那样会把老师备的课冲掉 */
+  let remote = null, remoteErr = null;
+  try{ remote = await fetchCloud(); }catch(e){ remoteErr = e; }
+  if(remoteErr && manual){
+    syncBusy(false);
+    syncOpNote("⚠️ 先读云端失败：" + String(remoteErr.message || remoteErr).slice(0, 80) + "。这次没有上传（以免把云端那份冲掉），稍后再试或开代理。");
+    toast("云端连不上，这次没上传");
+    return false;
+  }
   const local = collectState();
   local.savedBy = adminUnlocked ? "teacher" : "student";
   const payload = (remote && remote.payload) ? mergePayload(remote.payload, local) : local;
   const row = [{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }];
   try{
-    const r = await fetch(apiBase(), {
+    const r = await fetchTO(apiBase(), {
       method: "POST",
       headers: Object.assign(hdrs(), { "Prefer": "resolution=merge-duplicates,return=minimal" }),
       body: JSON.stringify(row)
-    });
+    }, 25000);
     if(!r.ok) throw new Error(await r.text());
     if(pushTimer){ clearTimeout(pushTimer); pushTimer = null; }
     meta.dirty = false;
@@ -3545,11 +3584,13 @@ async function pushCloud(manual){
       try{ loadMeans(); }catch(e){}
     }
     refreshStatus("✅ 已上传 " + fmt(meta.cloudAt) + (stateKey(payload) !== stateKey(local) ? "（已合并云端改动）" : ""));
-    if(manual) toast("已上传到云端");
+    syncOpNote("✅ 已上传 " + fmt(meta.cloudAt) + " · 云端现在 " + (payload.masterWords || []).length + " 个词 · 例句 " + Object.keys(payload.examples || {}).length + " 组");
+    if(manual){ syncBusy(false); toast("已上传到云端"); }
     return true;
   }catch(err){
     refreshStatus("⚠️ 上传失败：" + String(err.message || err).slice(0, 100));
-    if(manual) toast("上传失败，检查地址 / key / 表");
+    syncOpNote("⚠️ 上传失败：" + String(err.message || err).slice(0, 120));
+    if(manual){ syncBusy(false); toast("上传失败，看下面那行提示"); }
     return false;
   }
 }
@@ -3707,17 +3748,30 @@ function adoptProfRole(payload){
   p.role = r; profSave(list); profRender();
 }
 
+/* 所有云端请求都带超时：国内直连 Supabase 时不时会挂住几十秒，
+   不设超时按钮就一直停在"上传中…"，看起来像"点了没反应" */
+function fetchTO(url, opt, ms){
+  const ac = new AbortController();
+  const t = setTimeout(() => { try{ ac.abort(); }catch(e){} }, ms || 15000);
+  return fetch(url, Object.assign({}, opt || {}, { signal: ac.signal }))
+    .then(r => { clearTimeout(t); return r; })
+    .catch(e => { clearTimeout(t); throw (e && e.name === "AbortError") ? new Error("连接云端超时（网络慢或被墙，试试开代理）") : e; });
+}
 async function fetchCloud(){
   const url = apiBase() + "?code=eq." + encodeURIComponent(cfg.code) + "&select=payload,updated_at";
-  const r = await fetch(url, { headers: hdrs() });
+  const r = await fetchTO(url, { headers: hdrs() }, 15000);
   if(!r.ok) throw new Error(await r.text());
   const rows = await r.json();
   return rows && rows.length ? rows[0] : null;
 }
 
 async function pullCloud(manual){
-  if(!cloudReady()){ if(manual) toast("先填同步码"); return; }
-  if(manual && !confirm("云端覆盖本地：\n本机现在的单词、例句会被云端的替换（会先自动备份一份）。\n继续？")) return;
+  if(!cloudReady() && !fixCloudCfg()){
+    if(manual){ syncOpNote("⚠️ 这台设备还没对上云端（没取到同步码）。退出登录后重新登录一次即可。"); toast("没取到同步码，请重新登录一次"); }
+    return;
+  }
+  if(manual){ syncOpNote("⏳ 正在下载…"); const b = $("btnSyncPull"); if(b) b.disabled = true; }
+  if(manual && !confirm("云端覆盖本地：\n本机现在的单词、例句会被云端的替换（会先自动备份一份）。\n继续？")){ if(manual){ syncOpNote(""); const b = $("btnSyncPull"); if(b) b.disabled = false; } return; }
   try{
     const row = await fetchCloud();
     if(!row){ await pushCloud(manual); return; }
@@ -3730,14 +3784,19 @@ async function pullCloud(manual){
     meta.dirty = false; meta.cloudAt = cloudTime; meta.updatedAt = cloudTime;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
     refreshStatus("✅ 已从云端拉取 " + fmt(cloudTime));
+    syncOpNote("✅ 已从云端下载 " + fmt(cloudTime) + " · 本机现在 " + (masterWords || []).length + " 个词");
+    const bp2 = $("btnSyncPull"); if(bp2) bp2.disabled = false;
     if(manual) toast("已从云端拉取");
   }catch(err){
     refreshStatus("⚠️ 拉取失败：" + String(err.message || err).slice(0, 100));
+    syncOpNote("⚠️ 下载失败：" + String(err.message || err).slice(0, 120));
+    const bp3 = $("btnSyncPull"); if(bp3) bp3.disabled = false;
+    if(manual) toast("拉取失败，看下面那行提示");
   }
 }
 
 async function mergeCloud(){
-  if(!cloudReady()){ toast("先填同步码"); return; }
+  if(!cloudReady() && !fixCloudCfg()){ toast("没取到同步码，请重新登录一次"); return; }
   try{
     const row = await fetchCloud();
     if(!row){ await pushCloud(true); return; }
