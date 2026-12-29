@@ -443,8 +443,8 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <div id="loginInline">
       <label>姓名</label>
       <input id="loginName" placeholder="老师给你起的名字，比如 张三" autocomplete="username" autocapitalize="off" spellcheck="false" />
-      <label>同步码（相当于密码）</label>
-      <input id="loginCode" placeholder="老师发你的那串码" autocomplete="current-password" autocapitalize="off" spellcheck="false" />
+      <label>密码</label>
+      <input id="loginCode" type="password" placeholder="老师给你的初始密码" autocomplete="current-password" spellcheck="false" />
       <p id="loginErr"></p>
       <button onclick="doLogin()" id="loginBtn" style="height:46px;margin-top:2px">登录</button>
       <button class="ghost" onclick="enterAdmin()" style="height:40px;margin-top:8px">以本机 Admin 身份进入</button>
@@ -456,7 +456,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <label style="min-width:70px">当前账号</label>
       <select id="profileSel" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)"></select>
     </div>
-    <div class="row" style="margin:0 0 10px">
+    <div class="row" id="codeRow" style="margin:0 0 10px">
       <label style="min-width:70px">同步码</label>
       <code id="codeMask" style="flex:1;min-width:0;padding:8px 10px;background:var(--soft2);border:1px solid var(--line);border-radius:8px;font-size:13.5px;letter-spacing:.3px">—</code>
       <button class="plain" id="eyeBtn" style="padding:8px 12px" onclick="toggleCodeShow()" title="显示 / 隐藏同步码">👁</button>
@@ -468,6 +468,8 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     </div>
     <div class="btn-group">
       <button id="btnLogout" onclick="doLogout()"><b>退出登录</b><span>回到登录页，换另一个账号</span></button>
+      <button id="btnChangePw" onclick="changePw()"><b>改自己的密码</b><span>先输旧密码，再输两遍新密码</span></button>
+      <button id="btnResetPw" onclick="resetPwOf()"><b>重置当前账号密码</b><span>给选中的学生生成新密码，显示一次</span></button>
       <button id="btnUnlock" onclick="toggleManage()"><b>管理口令</b><span>老师 / 管理员视角需要口令</span></button>
       <button id="btnRole" onclick="profSetRole()"><b>设定身份</b><span>学员 / 老师 / 管理员</span></button>
       <button id="btnNew" onclick="profNew()"><b>新建学员账号</b><span>给一个学生开一套独立的词库与同步码</span></button>
@@ -475,9 +477,9 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button id="btnBind" onclick="profBindCode()"><b>绑定 / 更换同步码</b><span>把账号接到云端某一份数据</span></button>
       <button class="warn" id="btnDel" onclick="profDelete()"><b>删除账号</b><span>只删本机存档，云端数据不动</span></button>
     </div>
-    <p class="hint">切换账号＝整套换库：词表、分割、例句、学习记录、同步码一起换。<br>
-    切换前会自动把当前账号上传云端并在本机存档，<b>切错了再切回来即可</b>。<br>
-    同步码相当于密码，默认遮起来，点 👁 才看得见；学员只能看到自己这一个账号。</p>
+    <p class="hint">切换账号＝整套换库：词表、分割、例句、学习记录一起换。<br>
+    学生登录时系统按账号自动对上自己那份云端数据，不用记同步码；换电脑只需登录。<br>
+    学员只看得到自己这一个账号；老师 / 管理员能看到自己建的全部账号。</p>
   </div>
 
   <div class="card">
@@ -486,7 +488,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <p class="hint">只换配色，不动词库和朗读设置；跟着这个账号存，各人挑各人的。</p>
   </div>
 
-  <div class="card">
+  <div class="card" id="cloudCodeCard">
     <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">☁️ 云同步</h3>
     <div class="sync-line" id="syncStatus">正在读取…</div>
     <div class="btn-group" style="margin-top:12px">
@@ -1102,6 +1104,36 @@ function profSetActive(id){ localStorage.setItem(ACTIVE_KEY, id); }
 function profNewId(){ return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
 function profCurrent(){ return profLoad().find(p => p.id === profActiveId()) || null; }
 
+/* ---------- 密码 / 自动同步码 ----------
+   账号体系 v2：人只见「姓名 + 密码」；同步码由程序自动生成、当数据钥匙用，界面上不出现。
+   密码只存「盐 + 散列」在云端账号总册里，客户端比对（纯前端没有别的办法）。 */
+function randHex(n){
+  const a = new Uint8Array(n);
+  (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.floor(Math.random() * 256));
+  return Array.from(a).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function randCode(){ return "wr-" + randHex(5); }
+function randPw(){ return String(Math.floor(100000 + Math.random() * 900000)); }
+async function pwHash(pw, salt){
+  const text = salt + ":" + String(pw);
+  try{
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }catch(e){
+    /* 极少数不支持 crypto.subtle 的环境（非安全上下文）退化成简散列，够内部小班用 */
+    let h = 2166136261;
+    for(let i = 0; i < text.length; i++){ h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return "f1" + (h >>> 0).toString(16).padStart(8, "0");
+  }
+}
+/* 密码和码这类东西不该明文落盘 */
+function setProfPw(p, pw){ p.salt = randHex(8); return pwHash(pw, p.salt).then(h => { p.pwhash = h; return h; }); }
+async function checkProfPw(p, pw){
+  if(!p || !p.pwhash) return false;
+  const h = await pwHash(pw, p.salt || "");
+  return h === p.pwhash;
+}
+
 /* ---------- 角色：学员 / 老师 / 管理员 ----------
    口令只在本机，不写进云端；解锁状态放 sessionStorage，刷新还在、关窗口就失效。 */
 const ADMIN_PW_KEY = "wr_admin_pw", UNLOCK_KEY = "wr_admin_unlocked";
@@ -1171,50 +1203,77 @@ function loginErr(s){ const e = $("loginErr"); if(e) e.innerText = s || ""; }
 
 async function doLogin(){
   const name = (($("loginName") || {}).value || "").trim();
-  const code = (($("loginCode") || {}).value || "").trim();
+  const pw   = (($("loginCode") || {}).value || "").trim();
   const btn  = $("loginBtn");
   if(!name){ loginErr("先填姓名"); return; }
-  if(!/^[A-Za-z0-9_-]{6,40}$/.test(code)){ loginErr("同步码是 6～40 位字母、数字或 - _"); return; }
+  if(!pw){ loginErr("再填密码"); return; }
   loginErr("");
   if(btn){ btn.disabled = true; btn.innerText = "登录中…"; }
   const back = () => { if(btn){ btn.disabled = false; btn.innerText = "登录"; } };
 
-  /* ① 先查云端账号总册：确认「姓名 ↔ 同步码」是一对，并拿到身份 */
-  let role = "student", matched = false, dirOk = false;
-  try{
-    const row = await dirFetch();
-    if(row && row.payload && Array.isArray(row.payload.accounts)){
-      dirOk = true;
-      const hit = row.payload.accounts.find(a => (a.name || "").trim() === name);
-      if(hit){
-        if((hit.code || "") !== code){ back(); loginErr("姓名和同步码对不上，核对一下"); return; }
-        matched = true;
-        if(ROLE_NAME[hit.role]) role = hit.role;
-      }
-    }
-  }catch(e){ /* 总册取不到就退化成“只凭码登录”，不阻塞 */ }
+  /* ① 查云端账号总册（账号、角色、盐和散列都在这儿） */
+  let dir = null;
+  try{ const d = await dirFetch(); dir = d && d.payload ? d.payload : null; }
+  catch(e){ back(); loginErr("连不上云端：" + String(e.message || e).slice(0, 36) + "（未登录也能用本地功能）"); return; }
+  if(!dir || !Array.isArray(dir.accounts)){ back(); loginErr("云端还没有账号总册：先在老师/管理员的电脑上建号并同步"); return; }
+  const acct = dir.accounts.find(a => (a.name || "").trim() === name);
+  if(!acct){ back(); loginErr("总册里没有「" + name + "」这个人，问一下老师"); return; }
 
-  if(dirOk && !matched){ back(); loginErr("账号总册里没有「" + name + "」这个人，问一下老师"); return; }
+  /* ② 校验密码；老账号没设过密码，就把这次输入的当首次密码（同时写回总册） */
+  let needDirPush = false;
+  if(!acct.pwhash){
+    if(acct.role === "admin"){ back(); loginErr("这个管理员账号还没设密码：请在管理设备上用「重置密码」给它设一个"); return; }
+    acct.salt = acct.salt || randHex(8);
+    acct.pwhash = await pwHash(pw, acct.salt);
+    needDirPush = true;
+    toast("这个账号还没设过密码，本次输入的密码已设为它的密码");
+  }else{
+    const h = await pwHash(pw, acct.salt || "");
+    if(h !== acct.pwhash){ back(); loginErr("密码不对"); return; }
+  }
 
-  /* ② 用这个码去云端取数据 */
+  /* ③ 取这个账号在后台的同步码（没有就自动生成一个写回总册） */
+  let code = (acct.code || "").trim();
+  if(!code){ code = randCode(); acct.code = code; needDirPush = true; }
+
+  /* ④ 拉这份词库 */
   const oldCode = cfg.code;
   cfg.code = code;
   let row = null;
   try{ row = await fetchCloud(); }
-  catch(e){ cfg.code = oldCode; back(); loginErr("连不上云端：" + String(e.message || e).slice(0, 40)); return; }
-  if(!row || !row.payload){
-    cfg.code = oldCode; back();
-    loginErr("这个同步码在云端还没有数据（老师可能还没上传）");
-    return;
-  }
-  const payload = row.payload;
-  if(!matched && payloadRole(payload)) role = payloadRole(payload);
+  catch(e){ cfg.code = oldCode; back(); loginErr("连不上云端：" + String(e.message || e).slice(0, 36)); return; }
 
-  /* ③ 落到本机档案：同名档案复用，免得堆一堆重复条目 */
+  /* ⑤ 合并：本机未登录期间的改动要不要并进来，只在这台机器第一次登录这个人时问一次 */
   const list = profLoad();
-  let p = list.find(x => (x.name || "").trim() === name) || list.find(x => x.code === code);
-  if(!p){ p = { id: profNewId(), name, code, role, codeShown: false, createdAt: Date.now() }; list.push(p); }
-  else { p.name = name; p.code = code; p.role = role; }
+  const known = list.find(x => (x.name || "").trim() === name);
+  const local = collectState();
+  const hasLocal = (masterWords || []).length > 0;
+  let payload = row && row.payload ? row.payload : null;
+  let merged = false;
+  if(payload){
+    if(!known && hasLocal){
+      const yes = confirm("这台机器上未登录时加了 " + masterWords.length + " 个词。\n\n要并进「" + name + "」的账号吗？\n\n确定 ＝ 并进账号（推荐）\n取消 ＝ 这些词留在这台机器，不进账号");
+      if(yes){ payload = mergePayload(payload, Object.assign({}, local, { savedBy: "student" })); merged = true; }
+    }else if(known && hasLocal){
+      payload = mergePayload(payload, Object.assign({}, local, { savedBy: "student" }));
+      merged = true;
+    }
+  }else{
+    payload = local;          /* 云端还没有这份数据：以本机为起点传上去 */
+    merged = true;
+  }
+
+  /* ⑥ 落到本机档案（同名档案复用，密码散列跟着总册走） */
+  const role = ROLE_NAME[acct.role] ? acct.role : "student";
+  let p = known;
+  if(!p){
+    p = { id: profNewId(), name, code, role, salt: acct.salt || "", pwhash: acct.pwhash || "",
+          createdBy: acct.createdBy || "", codeShown: false, createdAt: Date.now() };
+    list.push(p);
+  }else{
+    p.name = name; p.code = code; p.role = role;
+    p.salt = acct.salt || p.salt || ""; p.pwhash = acct.pwhash || p.pwhash || "";
+  }
   profSave(list);
   cfg.code = code; cfg.url = DEFAULTS.url; cfg.key = DEFAULTS.key;
   localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
@@ -1222,12 +1281,15 @@ async function doLogin(){
   try{ loadMeans(); }catch(e){}
   profSetActive(p.id);
   meta.dirty = false;
-  meta.cloudAt = new Date(row.updated_at).getTime();
-  meta.updatedAt = meta.cloudAt;
+  meta.cloudAt = row ? new Date(row.updated_at).getTime() : 0;
+  meta.updatedAt = meta.cloudAt || Date.now();
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   try{ localStorage.removeItem(LOGOUT_KEY); localStorage.removeItem(SKIP_KEY); }catch(e){}
 
-  /* ④ 老师 / 管理员登录后直接有管理权限 */
+  /* ⑦ 该写回云端的：首次密码 / 新码 / 合并结果 */
+  if(needDirPush){ try{ await dirPush(); }catch(e){} }
+  if(merged || !row){ try{ await pushCloud(false); }catch(e){} }
+
   adminUnlocked = (role === "admin" || role === "teacher");
   try{ sessionStorage.setItem(UNLOCK_KEY, adminUnlocked ? "1" : "0"); }catch(e){}
 
@@ -1290,6 +1352,13 @@ async function enterAdmin(){
     try{ localStorage.setItem(META_KEY, JSON.stringify(meta)); }catch(e){}
     try{ loadMeans(); }catch(e){}
   }
+  /* 内置 Admin 自己也要有一份隐藏的云同步码，否则它的词库上不了云 */
+  if(!p.code){
+    const list = profLoad(), q = list.find(x => x.id === p.id);
+    if(q){ q.code = randCode(); profSave(list); p.code = q.code; }
+  }
+  if(!cfg.code && p.code){ cfg.code = p.code; try{ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }catch(e){} }
+
   profRender(); refreshStatus("✅ 已进入 Admin（本机管理员）");
   toast("Admin 已进入");
   if(cfg.code){ try{ const row = await fetchCloud(); if(row && row.payload) applyState(row.payload, { dirty: false, skipBackup: true }); }catch(e){} }
@@ -1340,13 +1409,13 @@ function profRender(){
   /* 登录态判定放最前面：后面所有显隐都靠它 */
   const on = !!(cur && cur.code) && !loggedOut();
   const localMode = !on && (localStorage.getItem(SKIP_KEY) === "1");
+  const adminRole = on && mgr && cur && profRole(cur) === "admin";
   /* 学员只看得到自己这一条；解锁后看全部 */
   const list = mgr ? all : (cur ? [cur] : all.slice(0, 1));
   const sel = $("profileSel");
   if(sel){
     sel.innerHTML = list.map(p =>
-      '<option value="' + p.id + '">' + escapeHtml(p.name) + " · " + ROLE_NAME[profRole(p)] +
-      (p.code ? "（" + maskCode(p.code) + "）" : "（未绑码）") + '</option>').join("");
+      '<option value="' + p.id + '">' + escapeHtml(p.name) + " · " + ROLE_NAME[profRole(p)] + '</option>').join("");
     if(cur) sel.value = cur.id;
     if(!sel.__bound){
       sel.addEventListener("change", () => profSwitch(sel.value));
@@ -1360,35 +1429,44 @@ function profRender(){
   if(tag) tag.innerText = (on || localMode)
     ? ("档案：" + (cur ? cur.name : "未设置") + (cur ? " · " + ROLE_NAME[profRole(cur)] : ""))
     : "档案：未登录";
-  /* 同步码：默认遮起来，点 👁 才明文 */
+  /* 同步码只在管理员高级区出现；界面其他地方一律不显示 */
   const cm = $("codeMask");
-  if(cm){ const c = cur ? cur.code : ""; cm.innerText = !c ? "未绑定" : (cur.codeShown ? c : maskCode(c)); }
+  if(cm){ const c = cur ? cur.code : ""; cm.innerText = !c ? "未生成" : (cur.codeShown ? c : maskCode(c)); }
   const eye = $("eyeBtn");
   if(eye) eye.innerText = (cur && cur.codeShown) ? "🙈" : "👁";
-  /* 登录态：没登录就只显示姓名 + 同步码 + 登录按钮 */
+  /* 登录态文字 */
   const al = $("acctLine");
   if(al) al.innerText = on
-    ? ("已登录：" + cur.name + " · " + ROLE_NAME[profRole(cur)] + "（" + maskCode(cur.code) + "）")
+    ? ("已登录：" + cur.name + " · " + ROLE_NAME[profRole(cur)])
     : (localMode
         ? "本机模式：数据只存在这台设备（可随时在上面登录账号）"
-        : "未登录：填姓名和同步码，登录后看到自己的词库");
+        : "未登录：填姓名和密码登录；不登录也能正常背词，只是不同步");
   const li = $("loginInline"); if(li) li.classList.toggle("show", !on);
   const lo = $("btnLogout"); if(lo) lo.style.display = on ? "" : "none";
-  [ $("profileSel"), $("codeMask") ].forEach(el => {
+  /* 未登录/本机模式时，账号卡里那些行先藏起来，只留登录 */
+  const cpr = $("btnChangePw"); if(cpr) cpr.style.display = on ? "" : "none";
+  [ $("profileSel") ].forEach(el => {
     const row = el && el.closest(".row"); if(row) row.style.display = on ? "" : "none";
   });
-  /* 只有解锁后才给建号 / 删号 / 改身份的入口 */
+  /* 高级区：同步码行 / 绑定码 / 生成与输入码 —— 只有内置管理员看得到 */
+  const adv = ["codeRow", "btnBind", "cloudCodeCard"];
+  /* 未登录时同步设置页只留登录卡，其余卡片一起藏（先做这一层，再单独管高级区） */
+  const sp = $("panel-set");
+  if(sp){
+    Array.from(sp.children).forEach(c => {
+      if(c.id === "profileCard") return;
+      c.style.display = (on || localMode) ? "" : "none";
+    });
+  }
+  adv.forEach(id => { const el = $(id); if(el) el.style.display = adminRole ? "" : "none"; });
+  /* 建号 / 删号 / 改身份 / 重置密码：管理视角才有 */
   const mgrBtn = mgr && on;
-  ["btnNew", "btnDel", "btnRole"].forEach(id => {
+  ["btnNew", "btnDel", "btnRole", "btnResetPw"].forEach(id => {
     const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none";
   });
-  ["btnRename", "btnBind"].forEach(id => {
-    const b = $(id); if(b) b.style.display = (on || localMode) ? "" : "none";
-  });
+  const bn = $("btnRename"); if(bn) bn.style.display = (on || localMode) ? "" : "none";
   const ub0 = $("btnUnlock"); if(ub0) ub0.style.display = (mgr || localMode) ? "" : "none";
-  const dr = $("dirRow"); if(dr) dr.style.display = mgrBtn ? "" : "none";
-  /* 未登录时顶栏也别自称某个档案 */
-  if(tag && !on && !localMode) tag.innerText = "档案：未登录";
+  const dr = $("dirRow"); if(dr) dr.style.display = (mgrBtn && adminRole) ? "" : "none";
   const ub = $("btnUnlock");
   if(ub) ub.innerHTML = mgr
     ? "<b>锁定管理</b><span>回到学员视角（不动数据）</span>"
@@ -1477,17 +1555,81 @@ async function profSwitch(id){
   refreshStatus();
   toast("已切换到「" + next.name + "」");
 }
-function profNew(){
-  if(!isManager()){ toast("先在「管理口令」里解锁"); return; }
-  const name = prompt("新账号的名字（比如学生姓名）");
+/* 建账号：查重 → 定角色（老师只能建学生）→ 自动生成同步码 + 初始密码 → 推总册 → 切过去备课 */
+async function profNew(){
+  if(!isManager()){ toast("先登录老师 / 管理员账号"); return; }
+  const me = profCurrent();
+  const myRole = profRole(me);
+  const name = prompt("新账号的名字（学生姓名，不能和已有账号重名）");
   if(!name || !name.trim()) return;
+  const nm = name.trim().slice(0, 20);
+
+  /* ① 查重：本机 + 云端总册都查（离线的总册也算） */
+  const dupLocal = profLoad().some(p => (p.name || "").trim() === nm);
+  let dupCloud = false;
+  try{
+    const row = await dirFetch();
+    const accts = row && row.payload && Array.isArray(row.payload.accounts) ? row.payload.accounts : [];
+    dupCloud = accts.some(a => (a.name || "").trim() === nm);
+  }catch(e){ /* 总册取不到就先只按本机查 */ }
+  if(dupLocal || dupCloud){ toast("已经有叫「" + nm + "」的账号了，换个名字或加个后缀"); return; }
+
+  /* ② 角色：管理员可指定三种，老师只能建学生 */
+  let role = "student";
+  if(myRole === "admin"){
+    const v = prompt("这个账号的身份？\n1 = 学员\n2 = 老师\n3 = 管理员", "1");
+    if(v === null) return;
+    role = ROLE_KEY[v.trim()] || "student";
+  }else if(myRole === "student"){
+    toast("学员不能建账号"); return;
+  }
+
+  /* ③ 生成隐藏同步码 + 初始密码 */
   const list = profLoad();
-  const id = profNewId();
-  list.push({ id, name: name.trim().slice(0, 20), code: "", role: "student", codeShown: false, createdAt: Date.now() });
+  const p = { id: profNewId(), name: nm, code: randCode(), role,
+              salt: "", pwhash: "", createdBy: (me && me.name) || "", codeShown: false, createdAt: Date.now() };
+  const initPw = randPw();
+  await setProfPw(p, initPw);
+  list.push(p);
   profSave(list);
-  profRender(); dirPushSoon();
-  profSwitch(id);
+  profRender();
+  try{ await dirPush(); }catch(e){}
+  alert("账号建好了\n\n姓名：" + nm + "\n身份：" + ROLE_NAME[role] +
+        "\n初始密码：" + initPw + "\n\n把这行抄给学生；他登录后可以自己改密码。\n同步码由系统自动生成并存云端，界面不显示，不用管。");
+  profSwitch(p.id);
 }
+/* 改自己的密码：本机档案里有散列就先比旧密码，改了再推总册 */
+async function changePw(){
+  const cur = profCurrent();
+  if(!cur || !cur.code){ toast("先登录自己的账号"); return; }
+  const o = prompt("当前密码"); if(o === null) return;
+  if(cur.pwhash && !(await checkProfPw(cur, o))){ toast("当前密码不对"); return; }
+  const a = prompt("新密码（至少 4 位）"); if(a === null) return;
+  const np = (a || "").trim();
+  if(np.length < 4){ toast("密码太短，至少 4 位"); return; }
+  const b = prompt("再输一次新密码"); if(b === null) return;
+  if((b || "").trim() !== np){ toast("两次不一致，没改成"); return; }
+  const list = profLoad();
+  const p = list.find(x => x.id === cur.id); if(!p) return;
+  await setProfPw(p, np);
+  profSave(list); profRender();
+  try{ await dirPush(); toast("密码已改，云端已更新"); }
+  catch(e){ dirPushSoon(); toast("密码已改在本机，云端稍后补同步"); }
+}
+
+/* 老师 / 管理员给账号重置密码：生成随机 6 位，显示一次让学生抄 */
+async function resetPwOf(id){
+  if(!isManager()){ toast("先登录老师 / 管理员账号"); return; }
+  const list = profLoad();
+  const p = id ? list.find(x => x.id === id) : profCurrent();
+  if(!p){ toast("没找到这个账号"); return; }
+  const np = randPw();
+  await setProfPw(p, np);
+  profSave(list); profRender();
+  try{ await dirPush(); }catch(e){ dirPushSoon(); }
+  alert("「" + p.name + "」的新密码：" + np + "\n\n抄给学生；他登录后可以自己改。");
+}
+
 function profRename(){
   const cur = profCurrent(); if(!cur){ toast("没有当前档案"); return; }
   const name = prompt("档案新名字", cur.name);
@@ -3399,8 +3541,12 @@ async function dirFetch(){
   return rows && rows.length ? rows[0] : null;
 }
 function dirPack(){
-  return { kind: "wr-dir", version: 1, savedAt: new Date().toISOString(),
-    accounts: profLoad().map(p => ({ name: p.name, code: p.code || "", role: profRole(p) })) };
+  return { kind: "wr-dir", version: 2, savedAt: new Date().toISOString(),
+    accounts: profLoad().map(p => ({
+      name: p.name, code: p.code || "", role: profRole(p),
+      salt: p.salt || "", pwhash: p.pwhash || "",
+      createdBy: p.createdBy || "", createdAt: p.createdAt || 0
+    })) };
 }
 async function dirPush(){
   if(!isManager() || !cfg.url || !cfg.key) return false;
@@ -3425,31 +3571,42 @@ function dirPushSoon(){
   dirTimer = setTimeout(() => dirPush(), 1200);
 }
 async function dirSync(manual){
-  if(!isManager()){ if(manual) toast("先解锁管理"); return; }
+  if(!isManager()){ if(manual) toast("先登录老师/管理员账号"); return; }
   if(!cfg.url || !cfg.key){ if(manual) toast("先完成云同步设置"); return; }
   try{
     const row = await dirFetch();
-    let added = 0;
+    let added = 0, filled = 0;
     if(row && row.payload && Array.isArray(row.payload.accounts)){
       const list = profLoad();
       const have = new Set(list.map(p => p.code).filter(Boolean));
       row.payload.accounts.forEach(a => {
+        const nm = (a.name || "").trim();
+        if(!nm) return;
+        /* 本机已有同名档案：只补缺失的码 / 密码散列 / 身份，绝不覆盖本机已有的密码 */
+        const same = list.find(p => (p.name || "").trim() === nm);
+        if(same){
+          let ch = false;
+          if(!same.code && a.code){ same.code = a.code; have.add(a.code); ch = true; }
+          if(!same.pwhash && a.pwhash){ same.salt = a.salt || ""; same.pwhash = a.pwhash; ch = true; }
+          if(!same.role && ROLE_NAME[a.role]){ same.role = a.role; ch = true; }
+          if(ch){ filled++; }
+          return;
+        }
         const code = (a.code || "").trim();
-        if(!code || have.has(code)) return;
-        /* 本机有同名未绑码的档案（比如刚建还没绑），直接把码填进去，不重复建 */
-        const blank = list.find(p => !p.code && p.name === a.name);
-        if(blank){ blank.code = code; if(ROLE_NAME[a.role]) blank.role = a.role; have.add(code); added++; return; }
-        list.push({ id: profNewId(), name: (a.name || "未命名").slice(0, 20), code,
-                    role: ROLE_NAME[a.role] ? a.role : "student", codeShown: false, createdAt: Date.now() });
-        have.add(code); added++;
+        list.push({ id: profNewId(), name: nm.slice(0, 20), code,
+                    role: ROLE_NAME[a.role] ? a.role : "student",
+                    salt: a.salt || "", pwhash: a.pwhash || "",
+                    createdBy: a.createdBy || "", codeShown: false, createdAt: Date.now() });
+        if(code) have.add(code);
+        added++;
       });
-      if(added) profSave(list);
+      if(added || filled) profSave(list);
     }
     const ok = await dirPush();
     profRender();
     const el = $("dirStatus");
     if(el && !ok) el.innerText = "云端总册上传失败，检查网络";
-    if(manual) toast(added ? "总册已同步，补回 " + added + " 个账号" : "总册已同步，没有新账号");
+    if(manual) toast(added || filled ? "总册已同步：补回 " + added + " 个账号" : "总册已同步，没有新账号");
   }catch(e){
     const el = $("dirStatus"); if(el) el.innerText = "⚠️ 总册拉取失败：" + String(e.message || e).slice(0, 40);
     if(manual) toast("总册同步失败，检查网络");
