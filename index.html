@@ -449,6 +449,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button onclick="doLogin()" id="loginBtn" style="height:46px;margin-top:2px">登录</button>
       <p class="login-unsure">本机内置管理员也是一个普通账号：姓名填 <b>Admin</b>，初始密码 <b>123456</b>，在同一个登录框里登。<br>
       <a href="javascript:resetAdminPw()">忘了 Admin 密码？点这里恢复成 123456</a></p>
+      <button class="ghost" id="btnLocalLib" onclick="enterLocalLib()" style="height:40px;margin-top:8px">进「本机原词库」（不登录，找回原来的词）</button>
     </div>
 
     <div class="row" style="margin:0 0 10px">
@@ -506,17 +507,17 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   <div class="card">
     <h3 class="sec" style="margin:0 0 10px;color:var(--ink)">同步操作</h3>
     <div class="btn-group">
-      <button class="primary" onclick="pushCloud(true)">
+      <button class="primary" id="btnSyncUp" onclick="pushCloud(true)">
         <b>立即上传（本机 → 云端）</b>
         <span>把本机数据整体覆盖到云端，适合刚改完想马上备份</span>
       </button>
-      <button onclick="mergeCloud()">
+      <button id="btnSyncMerge" onclick="mergeCloud()">
         <b>与云端合并</b>
         <span>两边取并集，谁都不删</span>
       </button>
-      <button class="warn" onclick="pullCloud(true)">
-        <b>云端覆盖本地</b>
-        <span>丢弃本机改动，完全以云端为准，会先自动备份</span>
+      <button class="warn" id="btnSyncPull" onclick="pullCloud(true)">
+        <b>从云端重新下载</b>
+        <span>以云端为准刷新本机，本机改动会先自动备份</span>
       </button>
     </div>
   </div>
@@ -1180,7 +1181,7 @@ function toggleCodeShow(){
 /* ---------- 登录 / 退出登录 ----------
    账号 = 姓名 + 同步码。姓名只用来登录时认人，取数据的钥匙仍是同步码。
    登录成功后身份（学员 / 老师 / 管理员）跟着一起落地：是老师或管理员就直接获得管理视角。 */
-const LOGOUT_KEY = "wr_logged_out", SKIP_KEY = "wr_skip_login";
+const LOGOUT_KEY = "wr_logged_out", SKIP_KEY = "wr_skip_login", LOGIN_ROLE_KEY = "wr_login_role";
 function loggedOut(){ try{ return localStorage.getItem(LOGOUT_KEY) === "1"; }catch(e){ return false; } }
 /* 未登录时不弹遮罩，直接把「同步设置」第一张卡的登录表单摆到眼前 */
 function showLogin(){
@@ -1198,6 +1199,23 @@ function skipLogin(){
   hideLogin(); profRender();
 }
 function loginErr(s){ const e = $("loginErr"); if(e) e.innerText = s || ""; }
+/* 登录时被挪出来的「本机原词库」：不登录也能进去，用来找回自己原来那套词 */
+function localLibProf(){
+  const l = profLoad().filter(p => !p.code && p.name === "本机原词库");
+  return l.length ? l[l.length - 1] : null;
+}
+function enterLocalLib(){
+  const p = localLibProf();
+  if(!p){ toast("本机没有可切换的词库"); return; }
+  try{
+    const raw = localStorage.getItem(PDATA_KEY + p.id);
+    if(raw) applyState(JSON.parse(raw), { dirty: false, skipBackup: true, resetStudy: true });
+  }catch(e){}
+  profSetActive(p.id);
+  adminUnlocked = false;
+  try{ sessionStorage.setItem(UNLOCK_KEY, "0"); localStorage.setItem(SKIP_KEY, "1"); localStorage.removeItem(LOGOUT_KEY); }catch(e){}
+  profRender(); toast("已进「" + p.name + "」，这里是你本机原来的词");
+}
 
 async function doLogin(){
   const name = (($("loginName") || {}).value || "").trim();
@@ -1255,20 +1273,26 @@ async function doLogin(){
   try{ row = await fetchCloud(); }
   catch(e){ cfg.code = oldCode; back(); loginErr("连不上云端：" + String(e.message || e).slice(0, 36)); return; }
 
-  /* ⑤ 合并：本机未登录期间的改动要不要并进来，只在这台机器第一次登录这个人时问一次 */
+  /* ⑤ 合并规则（改过一次，教训在这里）：
+     · 这台机器上已经有这个人的档案 → 那是他自己之前的数据，直接并（安全）
+     · 这台机器第一次登录这个人、且本机还留着别人的词 → 【不并】，一律以云端为准。
+       本机那套词不是丢掉，而是另存成一个本机档案「本机原词库」，下拉里随时切回去取。
+       原因：手机/电脑上原来那套词往往是另一个人（或老版本）的，混进学生账号后
+       云端就被污染，谁都分不清哪些是老师备的课。 */
   const list = profLoad();
   const known = list.find(x => (x.name || "").trim() === name);
   const local = collectState();
   const hasLocal = (masterWords || []).length > 0;
   let payload = row && row.payload ? row.payload : null;
-  let merged = false;
+  let merged = false, parked = "";
   if(payload){
-    if(!known && hasLocal){
-      const yes = confirm("这台机器上未登录时加了 " + masterWords.length + " 个词。\n\n要并进「" + name + "」的账号吗？\n\n确定 ＝ 并进账号（推荐）\n取消 ＝ 这些词留在这台机器，不进账号");
-      if(yes){ payload = mergePayload(payload, Object.assign({}, local, { savedBy: "student" })); merged = true; }
-    }else if(known && hasLocal){
+    /* 只有"本机当前这套数据本来就是他的"才合并：否则就把本机这套挪到「本机原词库」去 */
+    const mine = (profCurrent() || {}).name === name;
+    if(known && hasLocal && mine && (local.masterWords || []).length){
       payload = mergePayload(payload, Object.assign({}, local, { savedBy: "student" }));
       merged = true;
+    }else if(hasLocal && !mine && (local.masterWords || []).length){
+      try{ parked = parkLocalAsProfile(list); }catch(e){}
     }
   }else{
     payload = local;          /* 云端还没有这份数据：以本机为起点传上去 */
@@ -1303,17 +1327,32 @@ async function doLogin(){
   if(merged || !row){ try{ await pushCloud(false); }catch(e){} }
 
   adminUnlocked = (role === "admin" || role === "teacher");
-  try{ sessionStorage.setItem(UNLOCK_KEY, adminUnlocked ? "1" : "0"); }catch(e){}
+  try{ sessionStorage.setItem(UNLOCK_KEY, adminUnlocked ? "1" : "0"); localStorage.setItem(LOGIN_ROLE_KEY, role); }catch(e){}
 
   back(); hideLogin(); profRender();
   refreshStatus("✅ 已登录 " + name + "（" + ROLE_NAME[role] + "）");
   toast("欢迎，" + name);
+  if(parked) setTimeout(() => toast("本机原来的词已另存为「" + parked + "」；要找回就退出登录，在登录页点「进本机原词库」"), 1400);
   if(adminUnlocked){ try{ dirSync(false); }catch(e){} }
 }
 
+/* 本机这套词不是这个人的：另存成一个独立档案，不删、不并、也不上传 */
+function parkLocalAsProfile(list){
+  list = list || profLoad();
+  const nm = "本机原词库";
+  let p = list.find(x => x.name === nm && !x.code);
+  if(!p){
+    p = { id: profNewId(), name: nm, code: "", role: "student", salt: "", pwhash: "",
+          codeShown: false, createdBy: "", createdAt: Date.now() };
+    list.push(p);
+  }
+  try{ localStorage.setItem(PDATA_KEY + p.id, JSON.stringify(collectState())); }catch(e){}
+  profSave(list);
+  return nm;
+}
 function doLogout(){
   if(!confirm("退出登录？\n本机的这份存档会留着，云端数据不动；\n下次用姓名 + 密码再登录即可。")) return;
-  try{ localStorage.setItem(LOGOUT_KEY, "1"); }catch(e){}
+  try{ localStorage.setItem(LOGOUT_KEY, "1"); localStorage.removeItem(LOGIN_ROLE_KEY); }catch(e){}
   adminUnlocked = false;
   try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
   profSetActive("");
@@ -1365,7 +1404,7 @@ async function loginLocalAdmin(pw){
   }
   loginErr("");
   adminUnlocked = true;
-  try{ sessionStorage.setItem(UNLOCK_KEY, "1"); localStorage.removeItem(LOGOUT_KEY); localStorage.removeItem(SKIP_KEY); }catch(e){}
+  try{ sessionStorage.setItem(UNLOCK_KEY, "1"); localStorage.removeItem(LOGOUT_KEY); localStorage.removeItem(SKIP_KEY); localStorage.setItem(LOGIN_ROLE_KEY, "admin"); }catch(e){}
   /* 切到 Admin 档案：本机有存档就用存档，没存档就沿用当前数据 */
   if(profActiveId() !== p.id){
     try{
@@ -1472,6 +1511,7 @@ function profRender(){
         ? "本机模式：数据只存在这台设备（可随时在上面登录账号）"
         : "未登录：填姓名和密码登录；不登录也能正常背词，只是不同步");
   const li = $("loginInline"); if(li) li.classList.toggle("show", !on);
+  const ll = $("btnLocalLib"); if(ll) ll.style.display = (!on && localLibProf()) ? "" : "none";
   const lo = $("btnLogout"); if(lo) lo.style.display = on ? "" : "none";
   /* 未登录/本机模式时，账号卡里那些行先藏起来，只留登录 */
   const cpr = $("btnChangePw"); if(cpr) cpr.style.display = on ? "" : "none";
@@ -1499,6 +1539,10 @@ function profRender(){
   const roleNow = cur ? profRole(cur) : "";
   const ub0 = $("btnUnlock");
   if(ub0) ub0.style.display = ((mgr || localMode) && on && roleNow !== "student") ? "" : "none";
+  /* 同步操作：上传 / 合并是「写云端」，只给老师和管理员；
+     学员只留一个「从云端拉取」—— 学生真需要自救时，把云端那份拿下来就够了 */
+  ["btnSyncUp", "btnSyncMerge"].forEach(id => { const b = $(id); if(b) b.style.display = mgrBtn ? "" : "none"; });
+  const bp = $("btnSyncPull"); if(bp) bp.style.display = on ? "" : "none";
   /* 自建代理的地址 / 备用地址 / 令牌：密钥级配置，学员不给看也不给改 */
   const tts = $("ttsAdvRows"); if(tts) tts.style.display = (mgrBtn || localMode) ? "" : "none";
   const dr = $("dirRow"); if(dr) dr.style.display = (mgrBtn && adminRole) ? "" : "none";
@@ -1569,8 +1613,10 @@ async function profSwitch(id){
   meta.dirty = false; meta.updatedAt = Date.now(); meta.cloudAt = 0;
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   profSetActive(next.id);
-  /* 切到学员档案就自动退回学员视角：管理按钮、建号、令牌这些不能跟着留在屏幕上 */
-  if(profRole(next) === "student"){
+  /* 只有「当前登录的人本来就是学员」时才自动退回学员视角（切到自己就不该有管理按钮）；
+     老师/管理员登录后在学生账号之间跳着备课，管理视角必须留着，否则建完一个号就再也建不了第二个 */
+  const lr0 = localStorage.getItem(LOGIN_ROLE_KEY) || "";
+  if(profRole(next) === "student" && lr0 === "student"){
     adminUnlocked = false;
     try{ sessionStorage.setItem(UNLOCK_KEY, "0"); }catch(e){}
   }
