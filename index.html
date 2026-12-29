@@ -538,7 +538,11 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   </div>
 
   <div class="card">
-    <h3 class="sec" style="margin:0 0 8px;color:var(--ink)">例句与释义音色（机器音）</h3>
+    <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
+      <h3 class="sec" style="margin:0;color:var(--ink);flex:1">微软语音</h3>
+      <button class="foldbtn" id="ttsVoiceFold" onclick="toggleFold('ttsvoice')">展开 ▾</button>
+    </div>
+    <div id="ttsVoiceBody" class="hidden">
     <div class="row" style="margin:0 0 10px">
       <label style="min-width:70px">英文</label>
       <select id="ttsVoiceEn" style="flex:1;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)">
@@ -556,6 +560,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button onclick="reloadVoices(true)"><b>刷新音色列表</b><span>刚装完语音包或换了浏览器时点一下</span></button>
     </div>
     <p class="hint" id="voiceHint">音色来自本机系统与浏览器。<br>名字里带「Natural」的是微软神经网络音色，最接近真人；只在本机联网时可用，断网会自动退回机械音。</p>
+    </div>
   </div>
 
   <div class="card">
@@ -1948,7 +1953,7 @@ function setSort(m){
   render();
 }
 
-const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"] };
+const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"], ttsvoice: ["ttsVoiceBody", "ttsVoiceFold"] };
 
 function applyFoldState(kind, closed){
   const [bodyId, btnId] = FOLD_MAP[kind];
@@ -1976,6 +1981,8 @@ function initLibUi(){
   try{ st = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); }catch(e){}
   applyFoldState("lib",  !!st.lib);
   applyFoldState("read", !!st.read);
+  /* 微软语音：默认收起（当彩蛋），用户自己点开过就记住 */
+  applyFoldState("ttsvoice", st.ttsvoice !== 0);
   $("sortTime").classList.toggle("on", sortMode === "time");
   $("sortAlpha").classList.toggle("on", sortMode === "alpha");
 }
