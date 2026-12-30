@@ -80,19 +80,20 @@ h3.sec{font-size:14px;color:var(--sub);margin:16px 4px 8px;font-weight:600;}
   padding:9px 10px;margin-bottom:8px;
 }
 .wcard.reading{border-color:var(--blue);background:var(--blue-soft);}
+/* 单词行：单词和音标都不许从中间断开（手机窄屏上原先把词断成两截），
+   挤不下时整组按钮整体折到下一行 */
 .wrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
-.wrow b{font-size:17px;letter-spacing:.2px;}
-.wrow .phon{font-size:12.5px;color:var(--sub);}
-.wrow .sp{flex:1;}
-.wrow button{padding:5px 9px;font-size:12.5px;border-radius:8px;background:var(--soft);color:var(--ink2);}
+.wrow b{font-size:16px;letter-spacing:.2px;white-space:nowrap;}
+.wrow .phon{font-size:12px;color:var(--sub);white-space:nowrap;}
+.wrow .sp{flex:1;min-width:8px;}
+.wrow button{padding:5px 9px;font-size:12.5px;border-radius:8px;background:var(--soft);color:var(--ink2);flex:0 0 auto;}
 .wrow button.on{background:var(--green);color:#fff;}
 .wrow button.edit{background:transparent;color:var(--muted);font-size:15px;}
 .wrow button.edit.has{color:var(--green);}
 .wrow button.del{background:transparent;color:var(--muted);font-size:15px;}
-/* 会 / 不会：词卡右上角，点一次标记，再点取消 */
-.wrow button.mk{padding:4px 9px;font-size:12px;background:var(--card);border:1px solid var(--line);color:var(--muted);}
-.wrow button.mk.know.on{background:var(--green);border-color:var(--green);color:#fff;}
-.wrow button.mk.unk.on{background:var(--danger);border-color:var(--danger);color:#fff;}
+/* 词卡上的中文释义：一行浅色小字，太长就省略，点 ✎ 能看全 */
+.wmean{margin-top:3px;font-size:13px;color:var(--ink2);line-height:1.45;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
 .exs{margin-top:6px;font-size:13px;line-height:1.5;color:var(--ink2);border-top:1px dashed var(--line);padding-top:6px;}
 .exs .ex{margin:3px 0;}
 .exs .cn{color:var(--sub);font-size:12.5px;}
@@ -398,13 +399,6 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
   </div>
   <div id="readBody">
     <p class="hint">点词条可单独听一遍；拖不动就点 ＋ 从上面加进来。</p>
-    <div class="sortbar" id="readFilters" style="margin-bottom:8px">
-      <span>筛选</span>
-      <button class="sortbtn on" data-f="all"  onclick="setReadFilter('all')">全部</button>
-      <button class="sortbtn"    data-f="none" onclick="setReadFilter('none')">未标</button>
-      <button class="sortbtn"    data-f="know" onclick="setReadFilter('know')">会</button>
-      <button class="sortbtn"    data-f="unk"  onclick="setReadFilter('unk')">不会</button>
-    </div>
     <div id="readList"></div>
   </div>
 
@@ -1871,12 +1865,11 @@ function profDelete(){
    · 跟着 payload 一起云同步，也跟着档案快照一起切走
    · 结构：{ word: { n:读音次数, last:毫秒, mark:"know"|"unk"|"" } }
    ============================================================ */
-const STUDY_KEY = "wr_study", RFILTER_KEY = "wr_read_filter";
+const STUDY_KEY = "wr_study";
 let study = (() => {
   try{ const o = JSON.parse(localStorage.getItem(STUDY_KEY) || "{}"); return (o && typeof o === "object") ? o : {}; }
   catch(e){ return {}; }
 })();
-let readFilter = localStorage.getItem(RFILTER_KEY) || "all";
 let studyTimer = null;
 
 function studyKey(w){ return String(w || "").trim().toLowerCase(); }
@@ -1899,47 +1892,8 @@ function studyTouch(w){
   r.last = Date.now();
   studySaveSoon();
 }
-/* 再点同一个按钮 = 取消标记，避免误点无法挽回 */
-function studyMark(w, mark){
-  const k = studyKey(w); if(!k) return;
-  const r = study[k] || (study[k] = { n: 0, last: 0, mark: "" });
-  r.mark = (r.mark === mark) ? "" : mark;
-  r.last = Date.now();
-  studyPersist();
-  render();
-  toast(r.mark === "know" ? "已标「会」" : r.mark === "unk" ? "已标「不会」" : "已取消标记");
-}
-function studyStats(){
-  let know = 0, unk = 0, none = 0;
-  for(const w of readWords){
-    const r = studyRec(w), m = (r && r.mark) || "";
-    if(m === "know") know++; else if(m === "unk") unk++; else none++;
-  }
-  return { know, unk, none, total: readWords.length };
-}
-function setReadFilter(f){
-  readFilter = f;
-  localStorage.setItem(RFILTER_KEY, f);
-  render();
-}
-function readFilterOk(w){
-  if(readFilter === "all") return true;
-  const r = studyRec(w), m = (r && r.mark) || "";
-  if(readFilter === "know") return m === "know";
-  if(readFilter === "unk")  return m === "unk";
-  if(readFilter === "none") return m !== "know" && m !== "unk";
-  return true;
-}
-function updateReadStats(){
-  const s = studyStats();
-  const map = { all: "全部 " + s.total, none: "未标 " + s.none, know: "会 " + s.know, unk: "不会 " + s.unk };
-  const bar = $("readFilters");
-  if(!bar) return;
-  Array.prototype.forEach.call(bar.querySelectorAll("button[data-f]"), b => {
-    b.innerText = map[b.dataset.f] || b.dataset.f;
-    b.classList.toggle("on", b.dataset.f === readFilter);
-  });
-}
+/* 会 / 不会 标记已去掉（朗读列表本身是从词库筛出来的，二次筛选意义不大）；
+   study 仍保留「读过几次 / 最后时间」的记录，随云同步走，供以后做复习统计 */
 
 /* ============================================================
    4. 渲染词卡
@@ -1973,20 +1927,21 @@ function cardHtml(w, i, kind){
   const mid = kind === "m"
     ? '<button data-act="addread" data-i="' + i + '" class="' + (inRead ? "on" : "") + '">' + (inRead ? "已在表" : "＋") + '</button>'
     : '<button data-act="delread" data-i="' + i + '">－</button>';
-  /* 会 / 不会：只在朗读列表上给，背的时候顺手点 */
+  /* 会 / 不会 标记已去掉：朗读列表本来就是从词库筛出来的，再筛一层意义不大 */
   let mkHtml = "";
   if(kind === "r"){
-    const rec = studyRec(w), m = (rec && rec.mark) || "";
-    mkHtml = '<button class="mk know' + (m === "know" ? " on" : "") + '" data-act="know" data-w="' + escapeHtml(w) + '">会</button>' +
-             '<button class="mk unk'  + (m === "unk"  ? " on" : "") + '" data-act="unk"  data-w="' + escapeHtml(w) + '">不会</button>';
+    mkHtml = "";
   }
+  /* 词卡上加一行浅色中文释义：底表有就直接取前几条（条数跟「释义条数」设置走），没有就留空不占位 */
+  const mm = pickMeans(w);
+  const meanHtml = mm && mm.mean ? '<div class="wmean">' + escapeHtml(mm.mean) + '</div>' : "";
   return '<div class="wcard" data-i="' + i + '">' +
       '<div class="wrow"><b>' + escapeHtml(w) + '</b>' +
       '<span class="phon" data-phon="' + escapeHtml(w) + '">' + escapeHtml(cleanPhon(ph)) + '</span>' +
       '<span class="sp"></span>' + mid + mkHtml +
       '<button class="edit' + has + '" data-act="edit" data-w="' + escapeHtml(w) + '">✎</button>' +
       '<button class="del" data-act="' + (kind === "m" ? "delmaster" : "delread") + '" data-i="' + i + '">✖</button>' +
-      '</div>' + blkHtml + exHtml + '</div>';
+      '</div>' + meanHtml + blkHtml + exHtml + '</div>';
 }
 
 /* ---- 排序 & 折叠：属于本机界面偏好，存 localStorage，不进云同步 ---- */
@@ -2055,18 +2010,16 @@ function initLibUi(){
 function render(){
   /* 按当前排序生成“显示位置 → 真实索引”，data-i 始终是真实索引，删除/编辑不会错位 */
   const mi = orderIdx(masterWords);
-  /* 朗读列表先按“筛选”过一遍，再排序：错词本就是 unk 这一档 */
-  const ri = orderIdx(readWords).filter(i => readFilterOk(readWords[i]));
+  /* 朗读列表直接按排序展示（已去掉「会 / 不会」二次筛选：朗读列表本身就是从词库挑出来的） */
+  const ri = orderIdx(readWords);
   masterEl.innerHTML = masterWords.length
     ? mi.map(i => cardHtml(masterWords[i], i, "m")).join("")
     : '<p class="hint">还没有单词，上面输入框加一个试试。</p>';
   readEl.innerHTML = readWords.length
-    ? (ri.length ? ri.map(i => cardHtml(readWords[i], i, "r")).join("")
-                 : '<p class="hint">这个筛选下没有词。</p>')
+    ? ri.map(i => cardHtml(readWords[i], i, "r")).join("")
     : '<p class="hint">朗读列表是空的，在词库里点「＋」加进来。</p>';
   $("cntMaster").innerText = masterWords.length;
   $("cntRead").innerText = readWords.length;
-  updateReadStats();
   masterWords.concat(readWords).forEach(w => {
     /* 已有手工音标 / 对齐表音标就不必再查在线；查失败的词本次使用内不再重试 */
     if(displayPhonetic(w) || phonMiss.has(w) || phonPending.has(w)) return;
@@ -2117,8 +2070,6 @@ function act(name, i, w){
   else if(name === "delread")  removeFromRead(+i);
   else if(name === "delmaster") removeMaster(+i);
   else if(name === "edit")     openSheet(w);
-  else if(name === "know")     studyMark(w, "know");
-  else if(name === "unk")      studyMark(w, "unk");
 }
 
 function bindList(el, kind){
