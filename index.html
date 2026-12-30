@@ -856,8 +856,8 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
       <button onclick="pickUpload('merge')">合并上传</button>
       <button class="ghost" style="grid-column:1/-1" onclick="pickUpload(null)">取消</button>
     </div>
-    <p class="tips" id="upTipOverwrite" style="margin-top:10px">覆盖＝云端完全换成这台机器的这份，云端原来多出来的词会没有（会先在本机留一份备份）。</p>
-    <p class="tips" id="upTipMerge">合并＝两边取并集，谁都不删。</p>
+    <p class="tips" id="upTipOverwrite" style="margin-top:10px">覆盖＝云端完全换成这台机器的这份。删除、改例句都靠它才同步得出去；云端原来多出来的词会没有（会先在本机留一份备份）。</p>
+    <p class="tips" id="upTipMerge">合并＝两边取并集，只增不删（删掉的词可能被带回来）。只在“两边都有新内容、都要留着”时用。</p>
   </div>
 </div>
 
@@ -1385,12 +1385,14 @@ async function doLogin(){
   meta.dirty = false;
   meta.cloudAt = row ? new Date(row.updated_at).getTime() : 0;
   meta.updatedAt = meta.cloudAt || Date.now();
+  meta.cloudStamp = row ? row.updated_at : "";
+  meta.pendingConflict = false;
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   try{ localStorage.removeItem(LOGOUT_KEY); localStorage.removeItem(SKIP_KEY); }catch(e){}
 
   /* ⑦ 该写回云端的：首次密码 / 新码 / 合并结果 */
   if(needDirPush){ try{ await dirPush(); }catch(e){} }
-  if(merged || !row){ try{ await pushCloud(false); }catch(e){} }
+  if(merged || !row){ try{ await autoPush(); }catch(e){} }
 
   adminUnlocked = (role === "admin" || role === "teacher");
   try{ sessionStorage.setItem(UNLOCK_KEY, adminUnlocked ? "1" : "0"); localStorage.setItem(LOGIN_ROLE_KEY, role); }catch(e){}
@@ -1493,7 +1495,7 @@ async function loginLocalAdmin(pw){
 
   profRender(); refreshStatus("✅ 已登录 " + p.name + "（管理员）");
   toast("Admin 已进入");
-  if(cfg.code){ try{ const row = await fetchCloud(); if(row && row.payload) applyState(row.payload, { dirty: false, skipBackup: true }); }catch(e){} }
+  if(cfg.code){ try{ const row = await fetchCloud(); if(row && row.payload){ applyState(row.payload, { dirty: false, skipBackup: true }); meta.cloudStamp = row.updated_at; meta.cloudAt = new Date(row.updated_at).getTime(); meta.dirty = false; localStorage.setItem(META_KEY, JSON.stringify(meta)); } }catch(e){} }
   try{ dirSync(false); }catch(e){}
 }
 /* 老按钮的兼容入口：仍按"先问口令再校验"走，逻辑全交给 loginLocalAdmin */
@@ -1719,9 +1721,11 @@ async function profSwitch(id){
         meta.cloudAt = new Date(row.updated_at).getTime();
         meta.updatedAt = meta.cloudAt;
         meta.dirty = false;
+        meta.cloudStamp = row.updated_at;
+        meta.pendingConflict = false;
         localStorage.setItem(META_KEY, JSON.stringify(meta));
       }else{
-        await pushCloud(false);      /* 云端还是空的，把本档案写进去 */
+        await autoPush();            /* 云端还是空的，把本档案写进去 */
       }
     }catch(e){ toast("云端拉取失败，先用本机存档"); }
   }
@@ -3623,7 +3627,68 @@ function refreshStatus(extra){
 function schedulePush(){
   if(!cloudReady()) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => pushCloud(false), 2500);
+  pushTimer = setTimeout(() => autoPush(), 2500);
+}
+
+/* ---------- 自动上传（覆盖式） ----------
+   规则（和用户定下的模型一致）：
+   · 传的是本机这份的整包，云端直接换成它 —— 删除、改例句才可能真正生效；
+   · 传之前先读一次云端，看看它有没有被「别的设备」在我们上次同步之后写过（靠 updated_at 字符串比对，
+     不用本机时钟，避免手机时间不准导致误判）。被写过就不自动传，改为提示人工决定，
+     否则会把另一台设备两分钟前刚加的词冲掉。 */
+async function autoPush(){
+  /* 串行化：定时器 2.5 秒和手动点击可能撞在一起，两次并发上传会互相覆盖、
+     还会让「云端版本戳」错乱，所以同一时刻只允许一个在跑 */
+  if(pushRunning){ pushAgain = true; return false; }
+  pushRunning = true;
+  if(pushTimer){ clearTimeout(pushTimer); pushTimer = null; }
+  try{ return await autoPushOnce(); }
+  finally {
+    pushRunning = false;
+    if(pushAgain){ pushAgain = false; if(meta.dirty) setTimeout(() => autoPush(), 800); }
+  }
+}
+let pushRunning = false, pushAgain = false;
+async function autoPushOnce(){
+  if(!(cloudReady() || fixCloudCfg())) return false;
+  let remote = null;
+  try{ remote = await fetchCloud(); }
+  catch(e){                       /* 读不到云端就不传，免得盲目覆盖 */
+    refreshStatus("⚠️ 云端连不上，这次没自动上传");
+    return false;
+  }
+  const seen = meta.cloudStamp || "";
+  if(remote && seen && remote.updated_at !== seen){
+    meta.pendingConflict = true;
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    syncOpNote("⚠️ 云端有别的设备的改动，自动上传已暂停。点「上传我的改动」可强制覆盖云端，点「从云端重新下载」可取回云端那份。");
+    refreshStatus("⚠️ 云端被别的设备改过，自动上传已暂停");
+    toast("云端有别的设备的改动，已暂停自动上传");
+    return false;
+  }
+  const local = collectState();
+  local.savedBy = adminUnlocked ? "teacher" : "student";
+  try{
+    const rows = await postRow([{ code: cfg.code, payload: local, updated_at: new Date().toISOString() }]);
+    meta.dirty = false; meta.cloudAt = Date.now(); meta.pendingConflict = false;
+    if(rows && rows[0] && rows[0].updated_at) meta.cloudStamp = rows[0].updated_at;
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    localStorage.setItem("wr_cloud_backup", JSON.stringify(local));
+    refreshStatus("✅ 已自动上传 " + fmt(meta.cloudAt) + " · 本机 " + (masterWords || []).length + " 个词");
+    return true;
+  }catch(err){
+    refreshStatus("⚠️ 自动上传失败：" + String(err.message || err).slice(0, 80));
+    return false;
+  }
+}
+
+/* 启动时的对齐：有本机未上传改动就先传（覆盖式，内部会检测冲突），没有就静默拉云端。
+   运行中不再自动拉取，所以开着软件时云端的变化不会偷偷改本机的词。 */
+async function syncOnStart(){
+  try{
+    if(meta.dirty){ await autoPush(); }
+    else { await pullCloud(false); }
+  }catch(e){}
 }
 
 function syncOpNote(s){ const e = $("syncOpStatus"); if(e) e.innerText = s || ""; }
@@ -3653,11 +3718,15 @@ async function postRow(row){
     try{
       const r = await fetchTO(apiBase(), {
         method: "POST",
-        headers: Object.assign(hdrs(), { "Prefer": "resolution=merge-duplicates,return=minimal" }),
+        /* return=representation：要拿回服务端写下的 updated_at，作为「这台设备最后看到的云端版本」，
+           下次自动上传前拿它比对，就能判断期间有没有别的设备写过云端 */
+        headers: Object.assign(hdrs(), { "Prefer": "resolution=merge-duplicates,return=representation" }),
         body: body
       }, 40000);
       if(!r.ok) throw new Error(String(await r.text()).slice(0, 120));
-      return true;
+      let rows = null;
+      try{ rows = await r.json(); }catch(e){}
+      return rows;
     }catch(e){ lastErr = e; if(i === 0) await new Promise(r2 => setTimeout(r2, 1500)); }
   }
   throw lastErr;
@@ -3670,9 +3739,10 @@ async function uploadAsk(){
   if(!m){ pushCloud(true); return; }
   const li = $("upLocalInfo");
   if(li) li.innerText = (masterWords || []).length + " 个词 · 例句 " + Object.keys(examples || {}).length + " 组";
-  /* 覆盖是破坏性操作，只给老师 / 管理员；学员只会「合并上传」 */
-  const bo = $("btnUpOverwrite"); if(bo) bo.style.display = isManager() ? "" : "none";
-  const to = $("upTipOverwrite"); if(to) to.style.display = isManager() ? "" : "none";
+  /* 覆盖现在是常规操作（删除只有靠它才能同步出去），所有角色都能用；
+     合并留着当“两边都别丢”的应急手段 */
+  const bo = $("btnUpOverwrite"); if(bo) bo.style.display = "";
+  const to = $("upTipOverwrite"); if(to) to.style.display = "";
   const ci = $("upCloudInfo"); if(ci) ci.innerText = "正在查…";
   m.classList.remove("hidden");
   try{
@@ -3704,8 +3774,9 @@ async function pushCloudOverwrite(manual){
   const local = collectState();
   local.savedBy = adminUnlocked ? "teacher" : "student";
   try{
-    await postRow([{ code: cfg.code, payload: local, updated_at: new Date().toISOString() }]);
-    meta.dirty = false; meta.cloudAt = Date.now();
+    const rows = await postRow([{ code: cfg.code, payload: local, updated_at: new Date().toISOString() }]);
+    meta.dirty = false; meta.cloudAt = Date.now(); meta.pendingConflict = false;
+    if(rows && rows[0] && rows[0].updated_at) meta.cloudStamp = rows[0].updated_at;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
     localStorage.setItem("wr_cloud_backup", JSON.stringify(local));
     refreshStatus("✅ 已覆盖云端 " + fmt(meta.cloudAt));
@@ -3959,14 +4030,17 @@ async function pullCloud(manual){
   if(manual && !confirm("云端覆盖本地：\n本机现在的单词、例句会被云端的替换（会先自动备份一份）。\n继续？")){ if(manual){ syncOpNote(""); const b = $("btnSyncPull"); if(b) b.disabled = false; } return; }
   try{
     const row = await fetchCloud();
-    if(!row){ await pushCloud(manual); return; }
+    if(!row){ await autoPush(); return; }
     const cloudTime = new Date(row.updated_at).getTime();
-    if(manual !== true && meta.dirty && meta.updatedAt > cloudTime){
-      refreshStatus("ℹ️ 本地更新较晚，已跳过覆盖");
+    if(manual !== true && meta.dirty){
+      /* 非手动（启动）时本机还有未上传改动，绝不拿云端盖掉它 */
+      refreshStatus("ℹ️ 本机有未上传的改动，这次没拉取");
       return;
     }
+    backupBeforeOverwrite();
     applyState(row.payload, { dirty: false });
     meta.dirty = false; meta.cloudAt = cloudTime; meta.updatedAt = cloudTime;
+    meta.cloudStamp = row.updated_at; meta.pendingConflict = false;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
     refreshStatus("✅ 已从云端拉取 " + fmt(cloudTime));
     syncOpNote("✅ 已从云端下载 " + fmt(cloudTime) + " · 本机现在 " + (masterWords || []).length + " 个词");
@@ -4045,7 +4119,7 @@ function newSyncCode(){
   meta.dirty = true;
   localStorage.setItem(META_KEY, JSON.stringify(meta));
   refreshStatus("新码已生成，正在上传本机数据…");
-  pushCloud(false);
+  autoPush();
 }
 
 function copySyncCode(){
@@ -4061,8 +4135,9 @@ function enterExistingCode(){
   cfg.url  = DEFAULTS.url;
   cfg.key  = DEFAULTS.key;
   localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
-  refreshStatus("已切换到 " + code + "，正在与云端合并…");
-  mergeCloud();
+  refreshStatus("已切换到 " + code + "，正在从云端拉取…");
+  /* 输入别人的码＝要接回云端那份，以云端为准（本机会先自动备份） */
+  pullCloud(true);
 }
 
 /* ============================================================
@@ -4264,10 +4339,9 @@ function init(){
 
   if(cloudReady()){
     (async () => {
-      if(meta.dirty) await pushCloud(false);
-      /* 启动时只做「并集合并」，绝不直接拿云端盖本机：
-         以前这里调 pullCloud，云端是空的那一次就把本机词库洗掉了 */
-      await mergeCloud(true);
+      /* 启动对齐：有本机未上传改动先传（覆盖式，带云端冲突检测），没有就静默拉云端。
+         运行中不再自动拉取 —— 开着软件时云端的变化不会偷偷把删掉的词带回来 */
+      await syncOnStart();
     })();
   }
 }
