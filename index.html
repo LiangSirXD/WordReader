@@ -2040,7 +2040,10 @@ async function fetchPhonetic(word){
     const d = await r.json();
     p = (d[0] && d[0].phonetics || []).find(x => x.text)?.text || "-";
   }catch(e){ p = "-"; }
-  if(p && p !== "-"){ phoneticMap[word] = p; save(); }   /* 只缓存有效音标 */
+  /* 只缓存有效音标；这是「自动补齐」的派生数据，不算用户的改动 ——
+     用 writeLocal(false) 落盘但不置 dirty，否则每次打开页面添几个音标就把本机标成
+     “有未上传的改动”，手机端启动就会去撞云端、白弹冲突提示 */
+  if(p && p !== "-"){ phoneticMap[word] = p; writeLocal(false); }
   return p;
 }
 
@@ -3571,28 +3574,34 @@ function refreshStatus(extra){
     (cur ? "（点设置页 👁 可显示全部）" : "") +
     "\n\n本机改动：" + fmt(meta.updatedAt) +
     "\n云端上次：" + fmt(meta.cloudAt) +
-    "\n状态：" + (extra || (meta.dirty ? "有未上传的改动，稍后自动上传" : "已同步"));
+    "\n状态：" + (extra || (meta.dirty
+      ? (meta.pendingConflict ? "本机有改动待上传（云端被别的设备改过，等你选）" : "有未上传的改动，稍后自动上传")
+      : "已同步"));
   tag.innerText = "云同步";
 }
 
 function schedulePush(){
   if(!cloudReady()) return;
+  if(!meta.dirty) return;                       /* 本机没改动就什么都不做，不白跑网络 */
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => autoPush(), 2500);
+  /* 攒一会儿再传：连续加词 / 改例句只发一次包；手机上不用每敲一下就往云端打 */
+  pushTimer = setTimeout(() => autoPush(), 20000);
 }
 
 /* ---------- 自动上传（覆盖式） ----------
    规则（和用户定下的模型一致）：
-   · 传的是本机这份的整包，云端直接换成它 —— 删除、改例句才可能真正生效；
+   · 只有本机确实有改动（meta.dirty）才上传，传的是本机这份的整包，云端直接换成它 —— 删除、改例句才可能真正生效；
    · 传之前先读一次云端，看看它有没有被「别的设备」在我们上次同步之后写过（靠 updated_at 字符串比对，
-     不用本机时钟，避免手机时间不准导致误判）。被写过就不自动传，改为提示人工决定，
-     否则会把另一台设备两分钟前刚加的词冲掉。 */
-async function autoPush(){
-  /* 串行化：定时器 2.5 秒和手动点击可能撞在一起，两次并发上传会互相覆盖、
+     不用本机时钟，避免手机时间不准导致误判）；
+   · 一旦发现被别的设备改过，就「挂起」：只提醒一次，之后本机再改动也不反复去撞云端、不重复弹窗，
+     等你自己点「上传我的改动」或「从云端重新下载」，或者下次重新打开页面时再试。 */
+async function autoPush(force){
+  /* 串行化：定时器和手动点击可能撞在一起，两次并发上传会互相覆盖、
      还会让「云端版本戳」错乱，所以同一时刻只允许一个在跑 */
   if(pushRunning){ pushAgain = true; return false; }
   pushRunning = true;
   if(pushTimer){ clearTimeout(pushTimer); pushTimer = null; }
+  if(force) meta.pendingConflict = false;
   try{ return await autoPushOnce(); }
   finally {
     pushRunning = false;
@@ -3602,6 +3611,8 @@ async function autoPush(){
 let pushRunning = false, pushAgain = false;
 async function autoPushOnce(){
   if(!(cloudReady() || fixCloudCfg())) return false;
+  if(!meta.dirty) return false;                       /* 没改动就不上传 */
+  if(meta.pendingConflict) return false;              /* 已挂起：别反复撞，等人工决定或重新打开 */
   let remote = null;
   try{ remote = await fetchCloud(); }
   catch(e){                       /* 读不到云端就不传，免得盲目覆盖 */
@@ -3610,11 +3621,12 @@ async function autoPushOnce(){
   }
   const seen = meta.cloudStamp || "";
   if(remote && seen && remote.updated_at !== seen){
+    const first = !meta.pendingConflict;
     meta.pendingConflict = true;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
-    syncOpNote("⚠️ 云端有别的设备的改动，自动上传已暂停。点「上传我的改动」可强制覆盖云端，点「从云端重新下载」可取回云端那份。");
-    refreshStatus("⚠️ 云端被别的设备改过，自动上传已暂停");
-    toast("云端有别的设备的改动，已暂停自动上传");
+    syncOpNote("⚠️ 云端有别的设备的改动，本机改动先存在本机、暂时不上传。点「上传我的改动」＝以本机为准，点「从云端重新下载」＝以云端为准。");
+    refreshStatus("⚠️ 云端被别的设备改过 · 本机有改动待上传");
+    if(first) toast("另一台设备改过云端了，本机改动先存着，等你选");
     return false;
   }
   const local = collectState();
@@ -3637,7 +3649,7 @@ async function autoPushOnce(){
    运行中不再自动拉取，所以开着软件时云端的变化不会偷偷改本机的词。 */
 async function syncOnStart(){
   try{
-    if(meta.dirty){ await autoPush(); }
+    if(meta.dirty){ await autoPush(true); }     /* force：新开页面时给一次重试机会，把上次挂起的冲突解开再判一次 */
     else { await pullCloud(false); }
   }catch(e){}
 }
@@ -3771,10 +3783,12 @@ async function pushCloud(manual){
     syncOpNote("ℹ️ 合并云端时出了点问题，这次按本机这份直接上传：" + String(err.message || err).slice(0, 60));
   }
   try{
-    await postRow([{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }]);
+    const rows = await postRow([{ code: cfg.code, payload: payload, updated_at: new Date().toISOString() }]);
     if(pushTimer){ clearTimeout(pushTimer); pushTimer = null; }
     meta.dirty = false;
     meta.cloudAt = Date.now();
+    meta.pendingConflict = false;
+    if(rows && rows[0] && rows[0].updated_at) meta.cloudStamp = rows[0].updated_at;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
     localStorage.setItem("wr_cloud_backup", JSON.stringify(payload));
     /* 合并进来的内容要落到界面上；正在朗读时先不动，避免打断当前词 */
