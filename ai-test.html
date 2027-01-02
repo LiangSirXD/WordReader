@@ -522,7 +522,9 @@ function systemPrompt(){
     "- The example sentence MUST contain the word \"" + word + "\" itself (plural / -ed / -ing form is fine). Never swap it for another form of the word family.",
     "- Use only very common words. Never use clauses (no that / which / because / when / if), no abstract nouns, no 3-syllable academic words.",
     "- Describe a real, ordinary situation that this word actually fits. Never invent odd collocations (e.g. no \"splice books\"). If unsure, choose the simplest everyday scene.",
-    "- Your question must be 3-6 words and answerable in 1-5 words.",
+    "- Your question must be 3-6 words, sound like something a person really says, and be answerable in 1-5 words.",
+    "- Never invent compound nouns or odd collocations (no \"park view\", no \"splice books\"); if no natural question comes, use a plain one like \"Do you like it?\".",
+    "- hint_en must be a complete short sentence a real person would say (e.g. \"I see a few stars.\"), never a fragment like \"Many or few.\".",
     "- Never repeat a sentence or a question you already said. Each turn take a new angle (" + Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ").",
     "- If the student makes a basic grammar mistake in their LAST message, fix it in ONE short line and move on. Never say \"wrong\", never use grammar terms.",
     "- If the student asks you something (translate / say it again / correct my last sentence), answer that first — Chinese is allowed there — then continue only if a question still fits.",
@@ -746,6 +748,13 @@ function hasTarget(s, w){
     t === stem || t.indexOf(stem) === 0 || (base && t.indexOf(base) === 0) ||
     (stem.endsWith("y") && t.indexOf(stem.slice(0, -1) + "i") === 0));
 }
+/* 内部自检的英文原因绝不能变成给学生的"纠正"：命中这些词就整条丢掉 */
+const BAD_FIX_RE = /repeated|make it \d|Chinese is allowed|must contain the word|answer in ONE|Output JSON|Output STRICT|example sentence was|your reply was|question just|student asked in Chinese|Chinese sentence/i;
+function cleanFix(s){
+  const t = String(s || "").trim();
+  if(!t) return "";
+  return BAD_FIX_RE.test(t) ? "" : t;
+}
 /* 学生这句话是不是在「问 AI 别的事」：本地判定，比模型自报 meta 稳得多 */
 const META_RE = /[\u4e00-\u9fa5]|translate|meaning|what does|correct (me|my)|say (it|that) again|repeat (that|it)|again please|in chinese/i;
 function isMetaAsk(txt){ return META_RE.test(String(txt || "")); }
@@ -778,7 +787,8 @@ async function askAI(stage, metaAsk){
     const msgs = stage.slice();
     msgs.push({ role:"user", content:"(Fix this and only this: " + why.join("; ") +
       ". Say ONE new true everyday sentence of " + sentRange().txt + " words about \"" + word + "\", then one short question about " +
-      Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ". Output JSON only.)" });
+      Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] +
+      ". Never copy this instruction into your JSON: \"fix\" may only contain a correction of the student's own sentence, otherwise empty. Output JSON only.)" });
     try{ res = await llm(msgs, 0.85); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
   }
   /* 中文提问却没给中文：换个更直白的说法单独再要一次（比追"修正"指令管用） */
@@ -796,13 +806,16 @@ async function askAI(stage, metaAsk){
   if(allowCn){
     res.fix = ""; res.demo = "";
     res.say = String(res.say || "").replace(/[（(]\s*[\u4e00-\u9fa5][^）)]*[）)]/g, "").replace(/\s{2,}/g, " ").trim();
+    /* 只留第一句：它习惯在答句后面再凑一句英文，学生看不懂也没用 */
+    const one = String(res.say || "").match(/^[\s\S]*?[。！？!?]/);
+    if(one && one[0].trim().length >= 4) res.say = one[0].trim();
   }
   res.reply  = joinReply(res);
   if(!res.reply) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
   res.meta   = (res.meta === true || String(res.meta) === "true");
-  res.hintEn = String(res.hint_en || "").trim();
-  res.fixTxt = String(res.fix || "").trim();
-  res.demoTxt = String(res.demo || "").trim();
+  res.hintEn = cleanFix(res.hint_en);
+  res.fixTxt = cleanFix(res.fix);
+  res.demoTxt = cleanFix(res.demo);
   return res;
 }
 async function start(){
@@ -866,8 +879,13 @@ async function send(){
     /* 学生是在提问/让纠错（meta）：这一轮不算练口语的轮数，也不催他再答 */
     if(meta) studentTurns = Math.max(0, studentTurns - 1);
     /* 纠错行挂在我自己那句下面：同一回合内就看见，不跟着 AI 的新问题跑 */
-    let fixLine = res.fixTxt;
-    if(res.demoTxt && normText(res.demoTxt) !== normText(res.fixTxt)) fixLine += "　示范：" + res.demoTxt;
+    /* 只有模型真的指出"这句怎么说更好"（fix 非空）才贴 ✏️；
+       只给示范不给纠错 = 学生这句没错，一律不显示（以前会冒出假纠正） */
+    let fixLine = "";
+    if(res.fixTxt){
+      fixLine = res.fixTxt;
+      if(res.demoTxt && normText(res.demoTxt) !== normText(res.fixTxt)) fixLine += "　示范：" + res.demoTxt;
+    }
     if(!meta && fixLine && meBub){
       const t = document.createElement("div");
       t.className = "tip";
