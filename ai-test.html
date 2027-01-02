@@ -519,11 +519,18 @@ function systemPrompt(){
     "- Sound like a real person, not a textbook: one or two short sentences, then one easy question.",
     "- Everyday spoken words only. No idioms, no long clauses, no lecturing.",
     "- The example sentence you say MUST be " + R.txt + " words, true, and sound like real daily life.",
+    "- The example sentence MUST contain the word \"" + word + "\" itself (plural / -ed / -ing form is fine). Never swap it for another form of the word family.",
     "- Use only very common words. Never use clauses (no that / which / because / when / if), no abstract nouns, no 3-syllable academic words.",
+    "- Describe a real, ordinary situation that this word actually fits. Never invent odd collocations (e.g. no \"splice books\"). If unsure, choose the simplest everyday scene.",
     "- Your question must be 3-6 words and answerable in 1-5 words.",
     "- Never repeat a sentence or a question you already said. Each turn take a new angle (" + Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ").",
     "- If the student makes a basic grammar mistake in their LAST message, fix it in ONE short line and move on. Never say \"wrong\", never use grammar terms.",
-    "- If the student asks you something (translate / say it again / correct my last sentence), answer that first in one short line — Chinese is allowed there — then continue only if a question still fits.",
+    "- If the student asks you something (translate / say it again / correct my last sentence), answer that first — Chinese is allowed there — then continue only if a question still fits.",
+    "META TURNS (when the student asks you something): answer in ONE short Chinese sentence, entirely in Chinese.",
+    "- Never mix Chinese and English inside one sentence, and never put a Chinese gloss in brackets inside an English sentence.",
+    "- On a meta turn do NOT start a new example sentence and do NOT change the topic-just answer what was asked.",
+    "- If the student asks for a translation, translate THE LAST ENGLISH SENTENCE YOU SAID, and nothing else.",
+    "- On a meta turn set \"fix\" and \"demo\" to empty strings, and set \"meta\":true.",
     "- Never talk about religion, politics, war or anything sensitive.",
     "- Be encouraging. Short beats clever.",
     said ? "ALREADY SAID — never repeat or paraphrase these:\n" + said : "",
@@ -727,8 +734,17 @@ function normText(s){
 }
 /* 去掉中文字符：正常练口语的轮次只留英文，中文只在「纠错/提问」时保留 */
 function stripCn(s){
-  return String(s || "").replace(/[\u4e00-\u9fa5]+/g, " ").replace(/\s*([,.?!])\s*(?=[,.?!]|$)/g, "$1")
-    .replace(/\s{2,}/g, " ").trim();
+  return String(s || "").replace(/[\u4e00-\u9fa5]+/g, " ").replace(/[\u3000-\u303f\uff00-\uffef]/g, " ")
+    .replace(/\s*([,.?!])\s*(?=[,.?!]|$)/g, "$1").replace(/\s{2,}/g, " ").trim();
+}
+/* 例句里必须含这个词本身（复数 / -ed / -ing 变形都算），否则学生练的根本不是这个词 */
+function hasTarget(s, w){
+  const stem = String(w || "").toLowerCase().trim();
+  if(!stem) return true;
+  const base = stem.replace(/e$/, "");
+  return normText(s).split(" ").filter(Boolean).some(t =>
+    t === stem || t.indexOf(stem) === 0 || (base && t.indexOf(base) === 0) ||
+    (stem.endsWith("y") && t.indexOf(stem.slice(0, -1) + "i") === 0));
 }
 /* 学生这句话是不是在「问 AI 别的事」：本地判定，比模型自报 meta 稳得多 */
 const META_RE = /[\u4e00-\u9fa5]|translate|meaning|what does|correct (me|my)|say (it|that) again|repeat (that|it)|again please|in chinese/i;
@@ -744,25 +760,43 @@ async function askAI(stage, metaAsk){
     const reply = joinReply(res);
     const sent  = String(res.say || "").replace(/[.?!][\s\S]*$/, "").trim();
     const cn    = /[\u4e00-\u9fa5]/.test(reply) && !allowCn;
+    const noCn  = allowCn && !/[\u4e00-\u9fa5]/.test(reply);   /* 学生明明用中文提问，答复却没中文 → 追问 */
     const long  = sentWords(res) > sentRange().max;
+    const noWord = !allowCn && !hasTarget(res.say, word);   /* 例句里没这个词 → 练错词了 */
     const dup   = !reply || prevReply.includes(normText(reply));
     const dupS  = !!sent && prevSent.includes(normText(sent));
     const taut  = tautology(res.say || "", res.ask || "");
-    if(!(cn || long || dup || dupS || taut)) break;
+    if(!(cn || long || dup || dupS || taut || noWord || noCn)) break;
     const why = [];
     if(dup) why.push("your reply was empty or repeated one you already said");
     if(dupS) why.push("your example sentence repeated one you already said");
     if(long) why.push("your example sentence was longer than " + sentRange().max + " words, make it " + sentRange().txt + " words");
     if(taut) why.push("your question just repeated your own sentence");
     if(cn) why.push("reply in English only, Chinese is allowed only in \"fix\"");
+    if(noWord) why.push("your example sentence must contain the word \"" + word + "\" itself, not another form of the word family");
+    if(noCn) why.push("the student asked in Chinese: answer in ONE short Chinese sentence, translate the last English sentence you said, and add no new sentence or question");
     const msgs = stage.slice();
     msgs.push({ role:"user", content:"(Fix this and only this: " + why.join("; ") +
       ". Say ONE new true everyday sentence of " + sentRange().txt + " words about \"" + word + "\", then one short question about " +
       Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ". Output JSON only.)" });
     try{ res = await llm(msgs, 0.85); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
   }
+  /* 中文提问却没给中文：换个更直白的说法单独再要一次（比追"修正"指令管用） */
+  if(allowCn && !/[\u4e00-\u9fa5]/.test(String(res.say || res.reply || ""))){
+    try{
+      const msgs = stage.slice();
+      msgs.push({ role:"user", content: "(只用一句简短的中文回答学生上面那句话（该翻译就翻译）；不要英文、不要新例句、不要提问。)" });
+      const r2 = await llm(msgs, 0.5);
+      if(r2 && /[\u4e00-\u9fa5]/.test(String(r2.say || r2.reply || ""))) res = r2;
+    }catch(e){}
+  }
   /* 还不听话就把中文硬删掉（纠错字段里的中文用来解释，保留） */
   if(!allowCn){ res.say = stripCn(res.say); res.ask = stripCn(res.ask); }
+  /* 提问轮：翻译不是纠错，一律不挂 ✏️；并把英文句里塞的中文括注去掉 */
+  if(allowCn){
+    res.fix = ""; res.demo = "";
+    res.say = String(res.say || "").replace(/[（(]\s*[\u4e00-\u9fa5][^）)]*[）)]/g, "").replace(/\s{2,}/g, " ").trim();
+  }
   res.reply  = joinReply(res);
   if(!res.reply) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
   res.meta   = (res.meta === true || String(res.meta) === "true");
@@ -789,7 +823,7 @@ async function start(){
                                { role:"user", content: "(The student just opened this page. Say hi in one short line, say ONE " + sentRange().txt + " word example sentence about \"" + word + "\", then ask your first easy question about \"" + word + "\".)" }], false);
     const txt = first.reply || "";
     turns.push({ role:"ai", text: txt });
-    const bub = addBub("ai", txt, first.fixTxt);
+    const bub = addBub("ai", txt);   /* 开场没有"学生上一句"，所以不可能有纠错，别挂 ✏️ */
     speak(txt);
     $("stateInfo").textContent = "轮到你说了";
     armHint(bub, first.hintEn);
@@ -825,14 +859,16 @@ async function send(){
   $("stateInfo").textContent = "AI 在想…";
   try{
     const res = await askAI(history(), metaAsk);
-    const rep = res.reply || "";
+    /* 提问轮只要答复：不让它顺手塞新例句和新问题，答复就干净一句中文 */
+    if(metaAsk) res.ask = "";
+    const rep = (res.say && res.ask) ? joinReply(res) : String(res.say || res.reply || "");
     const meta = metaAsk;   /* 以学生这句话本身为准，别让模型自报的 meta 把轮数吃掉 */
     /* 学生是在提问/让纠错（meta）：这一轮不算练口语的轮数，也不催他再答 */
     if(meta) studentTurns = Math.max(0, studentTurns - 1);
     /* 纠错行挂在我自己那句下面：同一回合内就看见，不跟着 AI 的新问题跑 */
     let fixLine = res.fixTxt;
     if(res.demoTxt && normText(res.demoTxt) !== normText(res.fixTxt)) fixLine += "　示范：" + res.demoTxt;
-    if(fixLine && meBub){
+    if(!meta && fixLine && meBub){
       const t = document.createElement("div");
       t.className = "tip";
       t.style.opacity = "0.95";
@@ -842,9 +878,9 @@ async function send(){
     }
     turns.push({ role:"ai", text: rep });
     const bub = addBub("ai", rep);
-    speak(rep);
+    speak(rep, meta ? "zh" : "en");   /* 中文答复就用中文音念，别拿英文音去念中文 */
     paintRound();
-    $("stateInfo").textContent = meta ? "你说完了，继续练" : "轮到你说了";
+    $("stateInfo").textContent = meta ? "这句不算练习轮，你接着答" : "轮到你说了";
     if(!meta) armHint(bub, res.hintEn);
     if(!meta && studentTurns >= turnLimit()){
       setTimeout(() => { if(!running) wrap(); }, 800);   /* 先答完最后一句，再给点评 */
@@ -896,7 +932,8 @@ async function wrap(){
   }
 }
 function paintRound(){
-  var lim = turnLimit(); $("roundInfo").textContent = "第 " + Math.min(studentTurns, lim) + " / " + lim + " 轮";
+  var lim = turnLimit();
+  $("roundInfo").textContent = "第 " + Math.min(studentTurns, lim) + " / " + lim + " 轮 · 提问不计数";
 }
 /* AI 说完后，把学生抢先前敲的那句补发出去 */
 function flushQueue(){
