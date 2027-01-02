@@ -34,6 +34,9 @@ input[type=text],input[type=number],input:not([type]){
 }
 input[type=range]{width:100%;}
 input[type=checkbox]{width:auto;margin:0;}
+/* 多行输入（AI 口语提示词）：跟单行输入同一套外观，行高放松一点 */
+#aiPromptExtra{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;
+  background:var(--card);color:var(--ink);font:14px/1.6 inherit;resize:vertical;box-sizing:border-box;}
 
 /* ===== 顶栏 + 四个 Tab ===== */
 .topbar{
@@ -177,8 +180,14 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 .stage-top .lock{font-size:12px;padding:4px 9px;border-radius:20px;background:var(--soft);color:var(--sub);}
 .stage-top .lock.on{background:var(--soft2);color:var(--green);}
 .stage-top button{width:auto;padding:6px 13px;background:var(--soft);color:var(--ink2);font-size:13.5px;}
-/* 「🗣 练口语」：朗读屏右上角的小入口，点开跳到口语对练页 */
-.stage-top #stageAi{background:var(--soft2);color:var(--blue);font-weight:600;}
+/* 「AI口语」入口：和底部控制条同一行，稍微突出一点 */
+.stage-onebar #stageAi .ic{color:var(--blue);}
+/* AI 口语全屏层（iframe 内嵌，学生不会跳出 App） */
+.aio{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;}
+.aio-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--card);}
+.aio-head b{font-size:15px;}
+.aio-x{border:0;background:var(--soft);color:var(--ink2);font-size:15px;width:30px;height:30px;border-radius:9px;cursor:pointer;}
+.aio iframe{flex:1;width:100%;border:0;background:var(--bg);}
 .stage-main{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;overflow:auto;}
 .stage-word{font-size:clamp(28px,7.4vw,36px);font-weight:700;line-height:1.15;word-break:break-word;}
 .stage-word .sp{display:inline-block;}
@@ -529,6 +538,23 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <p class="hint" id="syncOpStatus" style="margin:10px 0 0"></p>
   </div>
 
+  <!-- AI 口语提示词：老师 / 管理员可改，学生端跟随（随账号一起同步） -->
+  <div class="card" id="aiPromptCard">
+    <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
+      <h3 class="sec" style="margin:0;color:var(--ink);flex:1">💬 AI 口语提示词</h3>
+      <button class="foldbtn" id="aiPromptFold" onclick="toggleFold('aiprompt')">展开 ▾</button>
+    </div>
+    <div id="aiPromptBody" class="hidden">
+      <p class="hint" style="margin:0 0 8px">老师 / 管理员专用。这段会追加在 AI 的默认要求后面，学生端自动跟着走（随账号同步）。留空＝只用默认的「短句 + 简单问句」。</p>
+      <textarea id="aiPromptExtra" rows="5" placeholder="例如：只用 5 个词以内；每次只问 Yes / No 的问题；学生答对了就夸一句 Good job!"></textarea>
+      <div class="btn-group" style="margin-top:10px">
+        <button class="primary" onclick="saveAiPrompt()"><b>保存提示词</b><span>立刻生效，下次同步带给学生</span></button>
+        <button onclick="resetAiPrompt()"><b>清空</b><span>回到默认提示词</span></button>
+      </div>
+      <p class="hint" id="aiPromptStatus" style="margin:10px 0 0"></p>
+    </div>
+  </div>
+
   <div class="card">
     <div style="display:flex;align-items:center;gap:8px;margin:0 0 8px">
       <h3 class="sec" style="margin:0;color:var(--ink);flex:1">发音来源</h3>
@@ -658,7 +684,6 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
 <div id="stage" class="stage hidden">
   <div class="stage-top">
     <span id="stageProgress">1 / 1</span>
-    <button id="stageAi" title="跟 AI 外教就这个词聊几句">🗣 练口语</button>
     <span class="lock" id="stageLock">常亮</span>
   </div>
   <div class="stage-main" id="stageMain">
@@ -780,8 +805,18 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     <button class="ob-play" id="stagePauseBtn" onclick="stagePlayTap()" title="播放 / 暂停">▶</button>
     <button class="ob" onclick="stageStep(1)" title="下一个"><span class="ic">|▶</span><span class="lb">下一个</span></button>
     <button class="ob" onclick="stageReplay()" title="重听本词"><span class="ic">↻</span><span class="lb">重听</span></button>
+    <button class="ob" id="stageAi" onclick="openAiTalk()" title="跟 AI 就这个词聊几句"><span class="ic">💬</span><span class="lb">AI口语</span></button>
     <button class="ob more" onclick="toggleStageCtrl()" title="朗读设置">⋯</button>
   </div>
+</div>
+
+<!-- AI 口语：在 App 内部用 iframe 打开，不跳浏览器新页；进之前先停朗读 -->
+<div id="aiOverlay" class="aio hidden">
+  <div class="aio-head">
+    <b>💬 AI 口语</b>
+    <button class="aio-x" onclick="closeAiTalk()" aria-label="关闭">✕</button>
+  </div>
+  <iframe id="aiFrame" src="about:blank" allow="microphone; autoplay; clipboard-write"></iframe>
 </div>
 
 <!-- 单词编辑弹层：释义 / 分割 / 例句 -->
@@ -1096,6 +1131,7 @@ function collectState(){
     means: mineOnly(means),          /* 释义底表在 means.json 里，云端只带「自己这些词」的释义，别把两万条整表塞上去 */
     study: study,                    /* 学习档案：老版本读到会忽略，不影响兼容 */
     prof: { name: (profCurrent() || {}).name || "", role: profRole(profCurrent()) },
+    ai: { promptExtra: localStorage.getItem(AI_PROMPT_KEY) || "" },   /* 老师设的 AI 口语提示词，跟账号一起走 */
     settings: collectSettings()
   };
 }
@@ -1143,6 +1179,14 @@ function applyState(s, opt){
   migrateExamples();
   applyAlignOverride();   /* 覆盖层变了，重建合并后的对齐表 */
   if(s.settings) applySettings(s.settings);
+  /* AI 口语提示词：老师端设的，跟着账号/云端一起落到本机 */
+  if(s.ai && typeof s.ai.promptExtra === "string"){
+    try{
+      if(s.ai.promptExtra) localStorage.setItem(AI_PROMPT_KEY, s.ai.promptExtra);
+      else localStorage.removeItem(AI_PROMPT_KEY);
+    }catch(e){}
+    if(typeof aiPromptLoad === "function") aiPromptLoad();
+  }
   writeLocal(opt.dirty === false ? false : true);
   render();
   return true;
@@ -1632,6 +1676,8 @@ function profRender(){
   const soc = $("syncOpCard"); if(soc) soc.style.display = on ? "" : "none";
   /* 自建代理的地址 / 备用地址 / 令牌：密钥级配置，学员不给看也不给改 */
   const tts = $("ttsAdvRows"); if(tts) tts.style.display = (mgrBtn || localMode) ? "" : "none";
+  /* AI 口语提示词：老师/管理员才给改，学员看不到这张卡 */
+  const apc = $("aiPromptCard"); if(apc) apc.style.display = (mgrBtn || localMode) ? "" : "none";
   const dr = $("dirRow"); if(dr) dr.style.display = (mgrBtn && adminRole) ? "" : "none";
   const ub = $("btnUnlock");
   if(ub) ub.innerHTML = mgr
@@ -1970,7 +2016,7 @@ function setSort(m){
 }
 
 const FOLD_MAP = { lib: ["libBody", "libFold"], read: ["readBody", "readFold"], ttsvoice: ["ttsVoiceBody", "ttsVoiceFold"], io: ["ioBody", "ioFold"],
-  src: ["srcBody", "srcFold"], edge: ["edgeBody", "edgeFold"], bak: ["bakBody", "bakFold"] };
+  src: ["srcBody", "srcFold"], edge: ["edgeBody", "edgeFold"], bak: ["bakBody", "bakFold"], aiprompt: ["aiPromptBody", "aiPromptFold"] };
 
 function applyFoldState(kind, closed){
   const [bodyId, btnId] = FOLD_MAP[kind];
@@ -2006,6 +2052,8 @@ function initLibUi(){
   applyFoldState("src", st.src !== 0);
   applyFoldState("edge", st.edge !== 0);
   applyFoldState("bak", st.bak !== 0);
+  /* AI 口语提示词：默认收起，老师点开过就记住 */
+  applyFoldState("aiprompt", st.aiprompt !== 0);
   $("sortTime").classList.toggle("on", sortMode === "time");
   $("sortAlpha").classList.toggle("on", sortMode === "alpha");
 }
@@ -2924,17 +2972,52 @@ function showStage(i){
   ["stageMean","stageEx1","stageCn1","stageEx2","stageCn2","stageEx3","stageCn3","stageEx4","stageCn4","stageEx5","stageCn5"].forEach(id => $(id).classList.remove("active"));
 }
 
-/* 「🗣 练口语」：把当前这个词（释义 + 第一个例句）带给口语对练页，省得学生再手填 */
+/* ============================================================
+   AI 口语提示词（老师 / 管理员设置，存在 localStorage 里，随账号同步）
+   ============================================================ */
+const AI_PROMPT_KEY = "ai_prompt_extra";
+function aiPromptLoad(){
+  const t = $("aiPromptExtra"); if(!t) return;
+  t.value = localStorage.getItem(AI_PROMPT_KEY) || "";
+  const st = $("aiPromptStatus");
+  if(st) st.textContent = t.value ? "当前：已设置自定义提示词" : "当前：使用默认提示词";
+}
+function saveAiPrompt(){
+  const v = (($("aiPromptExtra") || {}).value || "").trim();
+  if(v) localStorage.setItem(AI_PROMPT_KEY, v); else localStorage.removeItem(AI_PROMPT_KEY);
+  save();                        /* 标脏 → 走既有的自动上传，学生端登录/拉取时一起拿到 */
+  aiPromptLoad();
+  toast(v ? "提示词已保存" : "提示词已清空，回到默认");
+}
+function resetAiPrompt(){
+  if(!confirm("清空自定义提示词，回到默认的「短句 + 简单问句」？")) return;
+  localStorage.removeItem(AI_PROMPT_KEY);
+  const t = $("aiPromptExtra"); if(t) t.value = "";
+  save();
+  aiPromptLoad();
+  toast("已恢复默认提示词");
+}
+
+/* 「AI口语」：把当前这个词（释义 + 第一个例句）带给口语对练页，
+   两点讲究：① 先把朗读停掉，别两个声音打架；② 用 App 内 iframe 打开，不跳出 PWA */
 function openAiTalk(){
   const w = readWords[curIdx] || "";
   if(!w){ toast("先点一个词再说"); return; }
+  try{ stopRead(); }catch(e){}                 /* 停朗读、停语音 */
   const mm = pickMeans(w);
   const exs = exList(w);
   const first = exs && exs[0] ? (exs[0].en || "") : "";
-  const q = new URLSearchParams({ w: w, m: mm && mm.mean ? mm.mean : "", ex: first, auto: "1" });
-  window.open("ai-test.html?" + q.toString(), "_blank");
+  const q = new URLSearchParams({ w: w, m: mm && mm.mean ? mm.mean : "", ex: first, auto: "1", embed: "1" });
+  const f = $("aiFrame");
+  if(f) f.src = "ai-test.html?" + q.toString();
+  const ov = $("aiOverlay");
+  if(ov) ov.classList.remove("hidden");
 }
-if($("stageAi")) $("stageAi").onclick = openAiTalk;
+function closeAiTalk(){
+  const ov = $("aiOverlay"), f = $("aiFrame");
+  if(ov) ov.classList.add("hidden");
+  if(f) f.src = "about:blank";               /* 关掉顺手把里面的语音也停掉 */
+}
 
 /* 拼读节奏：块内紧凑，块间留足——对比出来才像“分组”，否则整串平铺过去
    块间停顿不写死，用设置里的「音节间隔」，想更明显就把那个值调大 */
@@ -4253,6 +4336,7 @@ function init(){
   bindList(masterEl, "m");
   bindList(readEl, "r");
   initLibUi();
+  aiPromptLoad();   /* AI 口语提示词输入框回填 */
 
   $("tabs").onclick = ev => {
     const b = ev.target.closest("button[data-tab]");
