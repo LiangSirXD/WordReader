@@ -525,13 +525,14 @@ function systemPrompt(){
     "- Your question must be 3-6 words, sound like something a person really says, and be answerable in 1-5 words.",
     "- Never invent compound nouns or odd collocations (no \"park view\", no \"splice books\"); if no natural question comes, use a plain one like \"Do you like it?\".",
     "- hint_en must be a complete short sentence a real person would say (e.g. \"I see a few stars.\"), never a fragment like \"Many or few.\".",
+    "- hint_en must never be a bare yes/no reply (no \"Yes, I do.\", no \"No, I don't.\"): always add one concrete detail, e.g. \"Yes, I like the park.\" or \"No, I see trees.\".",
     "- Never repeat a sentence or a question you already said. Each turn take a new angle (" + Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ").",
     "- If the student makes a basic grammar mistake in their LAST message, fix it in ONE short line and move on. Never say \"wrong\", never use grammar terms.",
     "- If the student asks you something (translate / say it again / correct my last sentence), answer that first — Chinese is allowed there — then continue only if a question still fits.",
-    "META TURNS (when the student asks you something): answer in ONE short Chinese sentence, entirely in Chinese.",
+    "META TURNS (when the student asks you something): answer only what was asked, entirely in Chinese, as short as the question allows.",
     "- Never mix Chinese and English inside one sentence, and never put a Chinese gloss in brackets inside an English sentence.",
     "- On a meta turn do NOT start a new example sentence and do NOT change the topic-just answer what was asked.",
-    "- If the student asks for a translation, translate THE LAST ENGLISH SENTENCE YOU SAID, and nothing else.",
+    "- If the student asks for a translation, translate EVERY sentence of the last English message you said (never drop half of it), and add nothing of your own.",
     "- On a meta turn set \"fix\" and \"demo\" to empty strings, and set \"meta\":true.",
     "- Never talk about religion, politics, war or anything sensitive.",
     "- Be encouraging. Short beats clever.",
@@ -540,7 +541,7 @@ function systemPrompt(){
     "OUTPUT strict JSON only, no markdown:",
     '{"say":"your natural English reply, may contain the ' + R.txt + ' word example sentence",' +
     '"ask":"one short English question; empty string if no new question fits",' +
-    '"hint_en":"a natural 2-5 word answer the student could read aloud — make it fit this question, never a fixed template like Yes I do",' +
+    '"hint_en":"a natural 3-5 word answer the student could read aloud — must contain one concrete detail, never a bare Yes/No reply, never a fixed template like Yes I do",' +
     '"fix":"only if the student\'s LAST message had a real mistake: the corrected sentence in plain English, plus a few Chinese characters in brackets, e.g. I have two bags.（用 have）; else empty",' +
     '"demo":"empty when fix already gives the sentence; only for a different short English example; else empty",' +
     '"meta":true if this turn answered the student\'s own request, false otherwise}'
@@ -758,6 +759,32 @@ function cleanFix(s){
 /* 学生这句话是不是在「问 AI 别的事」：本地判定，比模型自报 meta 稳得多 */
 const META_RE = /[\u4e00-\u9fa5]|translate|meaning|what does|correct (me|my)|say (it|that) again|repeat (that|it)|again please|in chinese/i;
 function isMetaAsk(txt){ return META_RE.test(String(txt || "")); }
+/* 翻译类提问：自己单独走一遍，逐句核对，免得模型只翻半句（"上面这句"往往有两小句） */
+const TRANSLATE_RE = /翻译|译成|翻成|中文|什么意思|啥意思|汉语/;
+function splitEnSent(text){
+  return String(text || "").replace(/🔊/g, "").split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(s => s && /[A-Za-z]/.test(s));
+}
+async function translateLast(){
+  const prev = [...turns].reverse().find(t => t.role === "ai");
+  if(!prev) return "";
+  const lines = splitEnSent(prev.text);
+  if(!lines.length) return "";
+  const list = lines.map((l, i) => (i + 1) + ". " + l).join("\n");
+  const sys = "You translate English into simple Chinese for a Chinese student aged 9-15. Translate EVERY numbered line into one short natural Chinese sentence. Never merge two lines into one, never skip a line, never add your own words. Output strict JSON only: {\"say\":\"<all Chinese sentences, one per line, same count as the lines>\"}.";
+  for(let k = 0; k < 2; k++){
+    const body = "Lines:\n" + list + (k
+      ? "\n(Your last answer left some lines untranslated. Give exactly " + lines.length + " Chinese sentences, one for each line.)"
+      : "\n(One short Chinese sentence for each of the " + lines.length + " lines, " + lines.length + " sentences in total.)");
+    let r = null;
+    try{ r = await llm([{ role:"system", content:sys }, { role:"user", content:body }], k ? 0.35 : 0.25); }catch(e){ return ""; }
+    const say = String((r && (r.say || r.reply)) || "").trim();
+    if(!/[\u4e00-\u9fa5]/.test(say)) continue;
+    const cnN = (say.match(/[。！？!?]/g) || []).length;
+    if(cnN >= lines.length) return say;   /* 句数对上了才算翻全 */
+    if(k === 1) return say;               /* 追了两次还漏，就给现有的，别把答复弄丢 */
+  }
+  return "";
+}
 /* 自检：空回复、串中文、例句超词数、复述上一句、拿例句当问句 → 追一句明确要求再要一次 */
 async function askAI(stage, metaAsk){
   let res = await llm(stage);
@@ -783,7 +810,7 @@ async function askAI(stage, metaAsk){
     if(taut) why.push("your question just repeated your own sentence");
     if(cn) why.push("reply in English only, Chinese is allowed only in \"fix\"");
     if(noWord) why.push("your example sentence must contain the word \"" + word + "\" itself, not another form of the word family");
-    if(noCn) why.push("the student asked in Chinese: answer in ONE short Chinese sentence, translate the last English sentence you said, and add no new sentence or question");
+    if(noCn) why.push("the student asked in Chinese: answer in Chinese only, and if it was a translation request translate EVERY sentence of your last English message (do not leave half of it untranslated); add no new sentence or question");
     const msgs = stage.slice();
     msgs.push({ role:"user", content:"(Fix this and only this: " + why.join("; ") +
       ". Say ONE new true everyday sentence of " + sentRange().txt + " words about \"" + word + "\", then one short question about " +
@@ -795,7 +822,7 @@ async function askAI(stage, metaAsk){
   if(allowCn && !/[\u4e00-\u9fa5]/.test(String(res.say || res.reply || ""))){
     try{
       const msgs = stage.slice();
-      msgs.push({ role:"user", content: "(只用一句简短的中文回答学生上面那句话（该翻译就翻译）；不要英文、不要新例句、不要提问。)" });
+      msgs.push({ role:"user", content: "(用简短中文回答学生上面那句话；如果他要求翻译，就把你上一条英文消息里的每一句都翻出来，一句都不能漏；不要英文、不要新例句、不要提问。)" });
       const r2 = await llm(msgs, 0.5);
       if(r2 && /[\u4e00-\u9fa5]/.test(String(r2.say || r2.reply || ""))) res = r2;
     }catch(e){}
@@ -806,9 +833,16 @@ async function askAI(stage, metaAsk){
   if(allowCn){
     res.fix = ""; res.demo = "";
     res.say = String(res.say || "").replace(/[（(]\s*[\u4e00-\u9fa5][^）)]*[）)]/g, "").replace(/\s{2,}/g, " ").trim();
-    /* 只留第一句：它习惯在答句后面再凑一句英文，学生看不懂也没用 */
-    const one = String(res.say || "").match(/^[\s\S]*?[。！？!?]/);
-    if(one && one[0].trim().length >= 4) res.say = one[0].trim();
+    /* 只砍英文尾巴：它习惯在中文答复后面再凑一句英文，学生看不懂；
+       但中文本身一句都不能少——「把上面这句翻译成中文」时上一句可能有两小句，砍半句就成残句了 */
+    const segs = String(res.say || "").match(/[^。！？!?\n]+[。！？!?]?/g) || [];
+    let cnOut = "";
+    for(const sg of segs){
+      const pureEn = /[A-Za-z]{2,}/.test(sg) && !/[\u4e00-\u9fa5]/.test(sg);   /* 整句都是英文 → 后面都是它自己加的 */
+      if(pureEn) break;
+      cnOut += sg;
+    }
+    if(cnOut.trim().length >= 2) res.say = cnOut.trim();
   }
   res.reply  = joinReply(res);
   if(!res.reply) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
@@ -868,12 +902,19 @@ async function send(){
   studentTurns++;
   paintRound();
   const metaAsk = isMetaAsk(txt);
+  /* 和语音那条路一致：中文问完就自动切回英文，别让下一次语音还被当中文识别 */
+  if(asrLang === "zh"){ asrLang = "en"; paintLang(); }
   running = true;
   $("stateInfo").textContent = "AI 在想…";
   try{
     const res = await askAI(history(), metaAsk);
     /* 提问轮只要答复：不让它顺手塞新例句和新问题，答复就干净一句中文 */
     if(metaAsk) res.ask = "";
+    /* 要求翻译：走专门的整句翻译通道，上一条英文消息有几小句就翻几小句，别漏半句 */
+    if(metaAsk && TRANSLATE_RE.test(txt)){
+      const tr = await translateLast();
+      if(tr && /[\u4e00-\u9fa5]/.test(tr)) res.say = tr;
+    }
     const rep = (res.say && res.ask) ? joinReply(res) : String(res.say || res.reply || "");
     const meta = metaAsk;   /* 以学生这句话本身为准，别让模型自报的 meta 把轮数吃掉 */
     /* 学生是在提问/让纠错（meta）：这一轮不算练口语的轮数，也不催他再答 */
