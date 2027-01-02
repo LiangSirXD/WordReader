@@ -3,9 +3,10 @@
    - 在线时永远拿最新版本，改代码后手机不会卡在旧缓存
    - 断网时用上一次缓存的页面，主屏幕点开照样能用（只是同步不了）
 */
-const CACHE = "word-reader-v14";
+const CACHE = "word-reader-v48";
 const FILES = [
   "./index.html",
+  "./help.html",
   "./manifest.json",
   "./phonics.json",
   "./means.json",
@@ -55,3 +56,9 @@ self.addEventListener("fetch", e => {
       )
   );
 });
+
+
+
+
+
+
