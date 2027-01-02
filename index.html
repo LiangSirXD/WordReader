@@ -177,6 +177,8 @@ details.adv summary{padding:12px 0;font-size:14px;color:var(--sub);cursor:pointe
 .stage-top .lock{font-size:12px;padding:4px 9px;border-radius:20px;background:var(--soft);color:var(--sub);}
 .stage-top .lock.on{background:var(--soft2);color:var(--green);}
 .stage-top button{width:auto;padding:6px 13px;background:var(--soft);color:var(--ink2);font-size:13.5px;}
+/* 「🗣 练口语」：朗读屏右上角的小入口，点开跳到口语对练页 */
+.stage-top #stageAi{background:var(--soft2);color:var(--blue);font-weight:600;}
 .stage-main{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;overflow:auto;}
 .stage-word{font-size:clamp(28px,7.4vw,36px);font-weight:700;line-height:1.15;word-break:break-word;}
 .stage-word .sp{display:inline-block;}
@@ -656,6 +658,7 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
 <div id="stage" class="stage hidden">
   <div class="stage-top">
     <span id="stageProgress">1 / 1</span>
+    <button id="stageAi" title="跟 AI 外教就这个词聊几句">🗣 练口语</button>
     <span class="lock" id="stageLock">常亮</span>
   </div>
   <div class="stage-main" id="stageMain">
@@ -2920,6 +2923,18 @@ function showStage(i){
   }
   ["stageMean","stageEx1","stageCn1","stageEx2","stageCn2","stageEx3","stageCn3","stageEx4","stageCn4","stageEx5","stageCn5"].forEach(id => $(id).classList.remove("active"));
 }
+
+/* 「🗣 练口语」：把当前这个词（释义 + 第一个例句）带给口语对练页，省得学生再手填 */
+function openAiTalk(){
+  const w = readWords[curIdx] || "";
+  if(!w){ toast("先点一个词再说"); return; }
+  const mm = pickMeans(w);
+  const exs = exList(w);
+  const first = exs && exs[0] ? (exs[0].en || "") : "";
+  const q = new URLSearchParams({ w: w, m: mm && mm.mean ? mm.mean : "", ex: first, auto: "1" });
+  window.open("ai-test.html?" + q.toString(), "_blank");
+}
+if($("stageAi")) $("stageAi").onclick = openAiTalk;
 
 /* 拼读节奏：块内紧凑，块间留足——对比出来才像“分组”，否则整串平铺过去
    块间停顿不写死，用设置里的「音节间隔」，想更明显就把那个值调大 */

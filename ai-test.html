@@ -175,7 +175,12 @@ const CFG_KEY = "wr_ai_test_cfg";
 const TTS_KEY = "wr_edge_tts";          /* 主程序存 Edge TTS 配置用的键，同源可直接读 */
 const MAX_TURNS = 4;                    /* 学生说几句后自动收尾，太多了学生烦、也费钱 */
 
-let cfg = { preset:"mock", base:"", model:"", key:"" };
+/* 正式路子：走自己 VPS 的 /ai/v1 转发，Key 留在服务器上，前端只带一个口令 */
+const VPS_BASE  = "https://177.4.37.251.nip.io/ai/v1";
+const VPS_TOKEN = "ai6ea804dbc25197f3";
+const VPS_MODEL = "Qwen/Qwen2.5-7B-Instruct";
+
+let cfg = { preset:"vps", base:VPS_BASE, model:VPS_MODEL, key:VPS_TOKEN };
 let word = "", mean = "", exList = [];
 let turns = [];          /* [{role:"ai"|"me"|"tip", text}] */
 let studentTurns = 0;
@@ -199,7 +204,7 @@ const PRESETS = {
   deepseek:    { base:"https://api.deepseek.com/v1",          model:"deepseek-chat" },
   ark:         { base:"https://ark.cn-beijing.volces.com/api/v3", model:"doubao-1.5-pro-32k-250115" },
   /* VPS 转发：地址指向自己服务器上的 /ai/v1，Key 里填这层代理的口令（服务端再换真 Key） */
-  vps:         { base:"https://177.4.37.251.nip.io/ai/v1",   model:"glm-4-flash" },
+  vps:         { base:"https://177.4.37.251.nip.io/ai/v1",   model:"Qwen/Qwen2.5-7B-Instruct" },
   custom:      { base:"", model:"" },
   mock:        { base:"", model:"mock" }
 };
@@ -408,25 +413,26 @@ function toggleMic(){
    ============================================================ */
 function systemPrompt(){
   return [
-    "You are a warm, patient English speaking partner for a Chinese learner (about A2-B1).",
-    "Practice topic: the word \"" + word + "\"" + (mean ? " (Chinese meaning: " + mean + ")" : "") + ".",
-    exList.length ? "Example sentences the learner has seen: " + exList.join(" / ") : "",
-    "Rules:",
-    "1) Reply in 1-2 short English sentences, then ask ONE simple question that keeps the learner talking about this word or a closely related everyday situation.",
-    "2) Use A2-B1 vocabulary. Never lecture. Never list grammar rules.",
-    "3) Do NOT correct the learner's mistakes mid-conversation (just respond naturally).",
-    "4) Each reply also gives one short hint in Chinese (max 20 characters) suggesting what the learner could say next.",
-    "5) If the learner's English is unclear, gently offer a model phrase and invite them to repeat.",
-    "Output STRICT JSON only, no markdown: {\"reply\":\"<English>\",\"tip\":\"<Chinese hint>\"}"
+    "You are a very friendly English speaking partner for a Chinese beginner (A1, weak).",
+    "Topic word: \"" + word + "\"" + (mean ? " (Chinese: " + mean + ")" : "") + ".",
+    exList.length ? "The learner has seen this sentence: " + exList[0] : "",
+    "VERY IMPORTANT - keep English as simple as possible:",
+    "1) One short sentence, then ONE question. Total under 14 words. Use only easy words (like: I, you, go, see, big, good, day).",
+    "2) The question must be answerable in 1-5 words. Prefer yes/no or two-choice questions: \"Do you like it?\" / \"Big or small?\"",
+    "2b) Never repeat a question you already asked. Ask a different easy one each turn.",
+    "3) Never use long clauses, idioms, phrasal verbs or difficult grammar. No lists. No lecturing.",
+    "4) Do NOT correct mistakes in the middle. Just answer happily.",
+    "5) Also give one Chinese hint, max 10 characters, e.g. \"可以说 Yes, I do.\"",
+    "Output STRICT JSON only, no markdown: {\"reply\":\"<very simple English>\",\"tip\":\"<Chinese hint>\"}"
   ].filter(Boolean).join("\n");
 }
 function wrapPrompt(){
   return [
-    "You are an English speaking coach. The learner just finished a short conversation about the word \"" + word + "\".",
+    "You are an English speaking coach for a Chinese beginner (A1). The learner just practiced the word \"" + word + "\".",
     "Transcript:",
     turns.filter(t => t.role !== "sys").map(t => (t.role === "me" ? "Learner: " : "Coach: ") + t.text).join("\n"),
-    "Give feedback in Chinese, kind and concrete, based on what the learner actually said.",
-    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句夸奖，具体到他说对了什么>\",\"fix\":\"<一句最值得改的地方，给出更地道的说法>\",\"demo\":\"<一句可以直接背下来的示范句>\"}"
+    "Reply in simple Chinese, short and kind. No grammar terms.",
+    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句夸奖>\",\"fix\":\"<一句话说清怎么说更自然>\",\"demo\":\"<一句 6 词以内的简单示范句>\"}"
   ].filter(Boolean).join("\n");
 }
 
@@ -437,7 +443,8 @@ async function llm(messages){
   if(cfg.preset === "mock") return mockReply(messages);
   if(!cfg.base || !cfg.model) throw new Error("还没填接口地址和模型");
   const head = { "Content-Type":"application/json" };
-  if(cfg.key) head.Authorization = "Bearer " + cfg.key;
+  /* 两种都带：直连各家时用 Authorization，走自己 VPS 转发时服务端认 x-ai-key */
+  if(cfg.key){ head.Authorization = "Bearer " + cfg.key; head["x-ai-key"] = cfg.key; }
   let r;
   const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const tm = setTimeout(() => { if(ctl) ctl.abort(); }, 45000);
@@ -478,10 +485,10 @@ function parseJson(txt){
 let mockStep = 0;
 function mockReply(){
   const lines = [
-    { reply: "Nice! Let's talk about \"" + word + "\". Have you seen one near your home?", tip: "可以说 Yes, there is one…" },
-    { reply: "Good. What does it look like? Try two or three words.", tip: "big / old / long / new" },
-    { reply: "OK! When do you usually pass it — morning or evening?", tip: "可以说 I pass it every morning." },
-    { reply: "Lovely. One last one: how would you tell a friend to meet you there?", tip: "Let's meet at the…" }
+    { reply: 'Nice! Do you know the word "' + word + '"?', tip: "可以说 Yes / No" },
+    { reply: "Good. Is it big or small?", tip: "说 Big 就行" },
+    { reply: "OK! Do you like it?", tip: "可以说 Yes, I do." },
+    { reply: "Last one: do you use it every day?", tip: "可以说 Yes, every day." }
   ];
   const one = lines[Math.min(mockStep, lines.length - 1)];
   mockStep++;
@@ -704,6 +711,20 @@ $("inSay").addEventListener("keydown", ev => { if(ev.key === "Enter") send(); })
 ["inWord","inMean","inEx"].forEach(id => $(id).addEventListener("input", refreshCtxHint));
 
 loadCfg(); loadEdge(); initASR(); paintRound(); refreshCtxHint();
+
+/* 从主程序单词卡跳过来时会带参数：?w=bridge&m=桥&ex=...&auto=1
+   —— 带 w 就自动填好，auto=1 就直接开口，学生少点一次 */
+(function fromQuery(){
+  const q = new URLSearchParams(location.search || "");
+  const w = (q.get("w") || "").trim();
+  if(!w) return;
+  $("inWord").value = w;
+  $("inMean").value = (q.get("m") || "").trim();
+  $("inEx").value   = (q.get("ex") || "").trim();
+  refreshCtxHint();
+  document.title = w + " · 口语对话";
+  if(q.get("auto") === "1"){ setTimeout(start, 350); }
+})();
 
 /* 主程序的 Edge TTS 配置在本页打开后才加载完时，再读一次 */
 setTimeout(loadEdge, 1200);
