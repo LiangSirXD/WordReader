@@ -546,6 +546,11 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
     </div>
     <div id="aiPromptBody" class="hidden">
       <p class="hint" style="margin:0 0 8px">老师 / 管理员专用。这段会追加在 AI 的默认要求后面，学生端自动跟着走（随账号同步）。留空＝只用默认的「短句 + 简单问句」。</p>
+      <div class="row" style="margin-bottom:10px">
+        <label style="min-width:96px">每次练几轮</label>
+        <input type="number" id="aiTurns" min="2" max="8" step="1" value="4" style="width:92px" />
+        <span class="hint" style="margin:0">2–8 轮，默认 4；学生少就多开两轮</span>
+      </div>
       <textarea id="aiPromptExtra" rows="5" placeholder="例如：只用 5 个词以内；每次只问 Yes / No 的问题；学生答对了就夸一句 Good job!"></textarea>
       <div class="btn-group" style="margin-top:10px">
         <button class="primary" onclick="saveAiPrompt()"><b>保存提示词</b><span>立刻生效，下次同步带给学生</span></button>
@@ -1131,7 +1136,8 @@ function collectState(){
     means: mineOnly(means),          /* 释义底表在 means.json 里，云端只带「自己这些词」的释义，别把两万条整表塞上去 */
     study: study,                    /* 学习档案：老版本读到会忽略，不影响兼容 */
     prof: { name: (profCurrent() || {}).name || "", role: profRole(profCurrent()) },
-    ai: { promptExtra: localStorage.getItem(AI_PROMPT_KEY) || "" },   /* 老师设的 AI 口语提示词，跟账号一起走 */
+    ai: { promptExtra: localStorage.getItem(AI_PROMPT_KEY) || "",
+          turns: parseInt(localStorage.getItem(AI_TURNS_KEY) || "4", 10) || 4 },   /* 老师设的 AI 口语策略，跟账号一起走 */
     settings: collectSettings()
   };
 }
@@ -1184,6 +1190,9 @@ function applyState(s, opt){
     try{
       if(s.ai.promptExtra) localStorage.setItem(AI_PROMPT_KEY, s.ai.promptExtra);
       else localStorage.removeItem(AI_PROMPT_KEY);
+      if(typeof s.ai.turns === "number" && s.ai.turns >= 2 && s.ai.turns <= 8){
+        localStorage.setItem(AI_TURNS_KEY, String(Math.round(s.ai.turns)));
+      }
     }catch(e){}
     if(typeof aiPromptLoad === "function") aiPromptLoad();
   }
@@ -2976,18 +2985,28 @@ function showStage(i){
    AI 口语提示词（老师 / 管理员设置，存在 localStorage 里，随账号同步）
    ============================================================ */
 const AI_PROMPT_KEY = "ai_prompt_extra";
+const AI_TURNS_KEY = "ai_turns";
 function aiPromptLoad(){
   const t = $("aiPromptExtra"); if(!t) return;
   t.value = localStorage.getItem(AI_PROMPT_KEY) || "";
+  const n = $("aiTurns");
+  if(n){
+    const v = parseInt(localStorage.getItem(AI_TURNS_KEY) || "4", 10);
+    n.value = (v >= 2 && v <= 8) ? v : 4;
+  }
   const st = $("aiPromptStatus");
-  if(st) st.textContent = t.value ? "当前：已设置自定义提示词" : "当前：使用默认提示词";
+  if(st) st.textContent = (t.value ? "当前：已设置自定义提示词" : "当前：使用默认提示词") +
+    " · 每轮 " + (($("aiTurns") || {}).value || 4) + " 轮";
 }
 function saveAiPrompt(){
   const v = (($("aiPromptExtra") || {}).value || "").trim();
   if(v) localStorage.setItem(AI_PROMPT_KEY, v); else localStorage.removeItem(AI_PROMPT_KEY);
+  let n = parseInt((($("aiTurns") || {}).value || "4"), 10);
+  if(!(n >= 2 && n <= 8)) n = 4;
+  localStorage.setItem(AI_TURNS_KEY, String(n));
   save();                        /* 标脏 → 走既有的自动上传，学生端登录/拉取时一起拿到 */
   aiPromptLoad();
-  toast(v ? "提示词已保存" : "提示词已清空，回到默认");
+  toast("已保存：提示词 + " + n + " 轮");
 }
 function resetAiPrompt(){
   if(!confirm("清空自定义提示词，回到默认的「短句 + 简单问句」？")) return;
