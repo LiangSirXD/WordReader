@@ -74,9 +74,11 @@
 <body>
 <div class="wrap">
   <h1 id="pgTitle">单词口语对话 · 试验页 <span>试跑版，暂不挂进主程序</span></h1>
-  <style>/* 内嵌在主程序里时（?embed=1），把标题外壳省掉，只留词卡和对话区 */
+  <style>/* 内嵌在主程序里时（?embed=1）：只留一行词、一个叉，界面就是对话本身 */
     body.embed .wrap{padding-top:10px}
     body.embed #pgTitle{display:none}
+    body.embed #ctxInputs,body.embed #ctxExRow,body.embed #btnPick{display:none}
+    body.embed .wordline{margin-bottom:2px}
   </style>
 
   <!-- ① 单词与上下文 -->
@@ -88,11 +90,11 @@
       </div>
       <button class="ghost" id="btnPick">换个词</button>
     </div>
-    <div class="grid2" style="margin-top:10px">
+    <div class="grid2" id="ctxInputs" style="margin-top:10px">
       <div><label>单词</label><input id="inWord" placeholder="bridge"></div>
       <div><label>中文释义（可空）</label><input id="inMean" placeholder="桥"></div>
     </div>
-    <div style="margin-top:8px"><label>例句（可空，一行一句）</label>
+    <div id="ctxExRow" style="margin-top:8px"><label>例句（可空，一行一句）</label>
       <input id="inEx" placeholder="There is a bridge over the river."></div>
   </div>
 
@@ -432,6 +434,10 @@ function systemPrompt(){
     "3) Never use long clauses, idioms, phrasal verbs or difficult grammar. No lists. No lecturing.",
     "4) Do NOT correct mistakes in the middle. Just answer happily.",
     "5) Also give one Chinese hint, max 10 characters, e.g. \"可以说 Yes, I do.\"",
+    "6) If the word is abstract or hard (e.g. automation, islam, economy), do NOT ask \"what do you think about it\". Give one very simple true sentence about it, then ask a yes/no or choice question about daily life.",
+    "7) Never talk about religion, politics, war or anything sensitive. Keep it neutral and everyday.",
+    "Example of the style (word = automation): {\"reply\":\"Robots do work for us. Do you see robots?\",\"tip\":\"可以说 Yes, I do.\"}",
+    "Another example (word = islam): {\"reply\":\"It is a religion. Do you have friends from it?\",\"tip\":\"可以说 No, I don't.\"}",
     extra ? "EXTRA RULES FROM THE TEACHER (highest priority, follow them exactly):\n" + extra : "",
     "Output STRICT JSON only, no markdown: {\"reply\":\"<very simple English>\",\"tip\":\"<Chinese hint>\"}"
   ].filter(Boolean).join("\n");
@@ -466,7 +472,7 @@ async function llm(messages){
       body: JSON.stringify({
         model: cfg.model,
         messages: messages,
-        temperature: 0.7,
+        temperature: 0.4,   /* 低一点更听话：短句、简单问句不容易跑偏 */
         max_tokens: 400,
         response_format: { type: "json_object" }
       })
