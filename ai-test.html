@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>单词口语对话 · 试验页</title>
+<!--
+  ============================================================
+  ai-test.html —— 单词口语对话「试做页」（不接主程序，独立可删）
+  ============================================================
+  目的：先验证"围绕一个单词、跟 AI 外教回合制对话"这件事有没有用、好不好玩，
+        流程跑顺了再搬进 index.html 的词卡里。
+
+  三个能力从哪来：
+    ① 对话生成 —— 任意 OpenAI 兼容接口（Groq / Gemini / DeepSeek / 豆包 均可，自己填）
+    ② 学生开口 —— 优先浏览器自带语音识别（免费、不用 key）；不支持就打字
+    ③ AI 那几句朗读 —— 复用主程序已配好的 Edge TTS 代理；没配就退回系统语音
+
+  重要：这个页面【不要发布到线上】。密钥在本地 localStorage 里，
+        一旦传到 GitHub Pages 就等于公开。
+        本地打开方式：先起 8100 预览服务，然后访问 http://127.0.0.1:8100/ai-test.html
+  ============================================================
+-->
+<style>
+  :root{
+    --bg:#11161c; --panel:#18202a; --panel2:#1e2833; --line:#26323f;
+    --txt:#e6edf3; --dim:#8fa0b0; --accent:#3fa7ff; --ok:#3ecf8e; --warn:#f0b429;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
+    font:15px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:14px 14px 90px}
+  h1{font-size:17px;margin:6px 0 12px;font-weight:600}
+  h1 span{font-size:12px;color:var(--dim);font-weight:400;margin-left:6px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  label{font-size:12px;color:var(--dim);display:block;margin-bottom:3px}
+  input,select{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;padding:8px 10px;font:14px inherit;width:100%}
+  input::placeholder{color:#5f7183}
+  button{background:var(--accent);color:#04121f;border:0;border-radius:9px;
+    padding:9px 14px;font:600 14px inherit;cursor:pointer}
+  button.ghost{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}
+  button:disabled{opacity:.45;cursor:default}
+  .mic{width:54px;height:54px;border-radius:50%;font-size:22px;display:flex;
+    align-items:center;justify-content:center;padding:0;flex:0 0 auto}
+  .mic.live{background:#e5484d;color:#fff;animation:pulse 1.1s infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.6)}50%{box-shadow:0 0 0 9px rgba(229,72,77,0)}}
+  #log{display:flex;flex-direction:column;gap:10px;min-height:120px}
+  .bub{max-width:86%;padding:9px 12px;border-radius:12px;font-size:14.5px;line-height:1.6;
+    white-space:pre-wrap;word-break:break-word}
+  .ai{background:var(--panel2);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:4px}
+  .me{background:#1b3b57;align-self:flex-end;border-bottom-right-radius:4px}
+  .tip{font-size:12px;color:var(--warn);margin-top:5px;border-top:1px dashed #33404d;padding-top:4px}
+  .sys{align-self:center;color:var(--dim);font-size:12px;text-align:center;max-width:100%}
+  .wordline{font-size:22px;font-weight:600;letter-spacing:.5px}
+  .wordline em{font-style:normal;color:var(--accent);font-size:13px;margin-left:6px}
+  .hint{font-size:12px;color:var(--dim);margin-top:6px;line-height:1.5}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);
+    padding:9px 12px calc(9px + env(safe-area-inset-bottom));display:flex;gap:8px;
+    max-width:760px;margin:0 auto}
+  .bar input{flex:1}
+  .badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:999px;
+    background:#243141;color:var(--dim);margin-right:6px}
+  .badge.on{background:#163a2c;color:var(--ok)}
+  .badge.off{background:#3a2225;color:#ff8b90}
+  details summary{cursor:pointer;color:var(--dim);font-size:13px}
+  .sm{font-size:12px;color:var(--dim)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  @media(max-width:520px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>单词口语对话 · 试验页 <span>不发布，只在本地跑</span></h1>
+
+  <!-- ① 单词与上下文 -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <div class="wordline" id="wdLine">bridge <em>n. 桥</em></div>
+        <div class="hint" id="ctxHint">上下文：无例句时 AI 会自己编一个场景</div>
+      </div>
+      <button class="ghost" id="btnPick">换个词</button>
+    </div>
+    <div class="grid2" style="margin-top:10px">
+      <div><label>单词</label><input id="inWord" placeholder="bridge"></div>
+      <div><label>中文释义（可空）</label><input id="inMean" placeholder="桥"></div>
+    </div>
+    <div style="margin-top:8px"><label>例句（可空，一行一句）</label>
+      <input id="inEx" placeholder="There is a bridge over the river."></div>
+  </div>
+
+  <!-- ② 配置（折叠） -->
+  <details class="card">
+    <summary>⚙️ 模型与语音设置（点开）</summary>
+    <div style="margin-top:10px">
+      <label>接口预设</label>
+      <select id="selPreset">
+        <option value="zhipu">智谱 GLM-4-Flash（免费，国内直连）</option>
+        <option value="siliconflow">硅基流动 SiliconFlow（有免费小模型）</option>
+        <option value="groq">Groq（免费额度大，需能连外网）</option>
+        <option value="gemini">Google Gemini（免费额度，OpenAI 兼容）</option>
+        <option value="deepseek">DeepSeek（便宜，按量付费）</option>
+        <option value="ark">火山方舟 / 豆包</option>
+        <option value="vps">走自己的 VPS 转发（Key 不落前端，推荐正式用）</option>
+        <option value="custom">自定义 OpenAI 兼容接口</option>
+        <option value="mock">模拟模式（不联网，只看流程）</option>
+      </select>
+      <div class="grid2" style="margin-top:8px">
+        <div><label>Base URL</label><input id="inBase" placeholder="https://api.groq.com/openai/v1"></div>
+        <div><label>模型名</label><input id="inModel" placeholder="llama-3.3-70b-versatile"></div>
+      </div>
+      <div style="margin-top:8px"><label>API Key（只存在本机浏览器）</label>
+        <input id="inKey" type="password" placeholder="gsk_... / AIza... / sk-..."></div>
+
+      <!-- Edge 朗读代理：本页和线上主程序不是同一个站点，浏览器不共享 localStorage，所以要单独填一次 -->
+      <div style="margin-top:12px;padding-top:10px;border-top:1px dashed #34405c">
+        <label>Edge 朗读代理（可选，不填就用系统语音）</label>
+        <div class="grid2">
+          <div><input id="inEdgeUrl" placeholder="https://177.4.37.251.nip.io"></div>
+          <div><input id="inEdgeKey" type="password" placeholder="代理口令"></div>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <button class="ghost" id="btnSaveEdge">保存代理</button>
+          <span class="sm" id="edgeState"></span>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="btnSaveCfg">保存设置</button>
+        <span class="sm" id="cfgState"></span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="btnVoiceTest">🔊 测试发声</button>
+        <span class="sm" id="voiceMsg"></span>
+      </div>
+      <div class="hint" style="margin-top:8px">
+        语音识别：<span class="badge" id="badgeASR">检测中</span>
+        AI 朗读：<span class="badge" id="badgeTTS">检测中</span>
+      </div>
+    </div>
+  </details>
+
+  <!-- ③ 对话区 -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <span class="sm" id="roundInfo">第 0 / 4 轮</span>
+      <span class="sm" id="stateInfo">未开始</span>
+    </div>
+    <div id="log">
+      <div class="sys">点下面「开始对话」，AI 外教会围绕这个词跟你聊 4 轮；说完点麦克风，识别不出就打字。</div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-bottom:14px">
+    <button id="btnStart">开始对话</button>
+    <button class="ghost" id="btnWrap" disabled>结束并点评</button>
+    <button class="ghost" id="btnReplay" disabled>重听 AI 最后一句</button>
+  </div>
+</div>
+
+<!-- ④ 底部输入条 -->
+<div class="bar">
+  <button class="mic" id="btnMic" title="按住/点一下开始说">🎤</button>
+  <input id="inSay" placeholder="也可以直接打字回答…" autocomplete="off">
+  <button id="btnSend">发送</button>
+</div>
+
+<script>
+/* ============================================================
+   状态
+   ============================================================ */
+const CFG_KEY = "wr_ai_test_cfg";
+const TTS_KEY = "wr_edge_tts";          /* 主程序存 Edge TTS 配置用的键，同源可直接读 */
+const MAX_TURNS = 4;                    /* 学生说几句后自动收尾，太多了学生烦、也费钱 */
+
+let cfg = { preset:"mock", base:"", model:"", key:"" };
+let word = "", mean = "", exList = [];
+let turns = [];          /* [{role:"ai"|"me"|"tip", text}] */
+let studentTurns = 0;
+let running = false;
+let lastAiText = "";
+let recog = null, recogOn = false;
+let queueText = "";        /* AI 还在回复时，学生抢先说的话先存这儿，等它说完自动补发 */
+
+const $ = id => document.getElementById(id);
+
+/* ============================================================
+   预设：都是"OpenAI 兼容"的 chat/completions，只是地址和模型名不同
+   —— 这样一套代码能换任意家，用户申请到哪家就填哪家
+   ============================================================ */
+const PRESETS = {
+  /* 国内可直连、且免费的优先放前面 —— 试做阶段能省就省 */
+  zhipu:       { base:"https://open.bigmodel.cn/api/paas/v4", model:"glm-4-flash" },
+  siliconflow: { base:"https://api.siliconflow.cn/v1",        model:"Qwen/Qwen2.5-7B-Instruct" },
+  groq:        { base:"https://api.groq.com/openai/v1",       model:"llama-3.3-70b-versatile" },
+  gemini:      { base:"https://generativelanguage.googleapis.com/v1beta/openai", model:"gemini-2.0-flash" },
+  deepseek:    { base:"https://api.deepseek.com/v1",          model:"deepseek-chat" },
+  ark:         { base:"https://ark.cn-beijing.volces.com/api/v3", model:"doubao-1.5-pro-32k-250115" },
+  /* VPS 转发：地址指向自己服务器上的 /ai/v1，Key 里填这层代理的口令（服务端再换真 Key） */
+  vps:         { base:"https://177.4.37.251.nip.io/ai/v1",   model:"glm-4-flash" },
+  custom:      { base:"", model:"" },
+  mock:        { base:"", model:"mock" }
+};
+
+function loadCfg(){
+  try{ cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(CFG_KEY) || "{}")); }catch(e){}
+  $("selPreset").value = cfg.preset || "mock";
+  $("inBase").value  = cfg.base  || "";
+  $("inModel").value = cfg.model || "";
+  $("inKey").value   = cfg.key   || "";
+  paintCfgState();
+}
+function saveCfg(){
+  cfg = {
+    preset: $("selPreset").value,
+    base:   $("inBase").value.trim().replace(/\/+$/, ""),
+    model:  $("inModel").value.trim(),
+    key:    $("inKey").value.trim()
+  };
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  paintCfgState();
+  toast("设置已保存");
+}
+function paintCfgState(){
+  /* Key 可以空着：走 VPS 转发时，前端只带代理口令，真 Key 留在服务器上 */
+  const ok = cfg.preset === "mock" || (cfg.base && cfg.model);
+  $("cfgState").innerHTML = ok
+    ? '<span style="color:var(--ok)">✔ 地址和模型已填' + (cfg.key ? "，带 Key" : "，无 Key（需服务端转发）") + '</span>'
+    : '<span style="color:#ff8b90">✘ 还缺接口地址/模型（或先选“模拟模式”）</span>';
+}
+function applyPreset(){
+  const k = $("selPreset").value, p = PRESETS[k] || {};
+  $("inBase").value  = p.base  || "";
+  $("inModel").value = p.model || "";
+  paintCfgState();
+}
+
+/* ============================================================
+   Edge TTS：优先复用主程序配好的代理；没配就退回系统语音
+   ============================================================ */
+let edgeCfg = null;
+const EDGE_CFG_KEY = "wr_ai_test_edge";   /* 试验页自己的代理配置 */
+
+function loadEdge(){
+  let c = null;
+  try{ c = JSON.parse(localStorage.getItem(EDGE_CFG_KEY) || "null"); }catch(e){}
+  /* 顺带看一眼主程序的键：只有当试验页和主程序同源（比如都从线上打开）时才有值 */
+  if(!c){ try{ c = JSON.parse(localStorage.getItem(TTS_KEY) || "null"); }catch(e){} }
+  if(c && c.on && /^https?:\/\//.test(c.url || "") && c.key) edgeCfg = c; else edgeCfg = null;
+
+  if($("inEdgeUrl")) $("inEdgeUrl").value = (edgeCfg && edgeCfg.url) || "";
+  if($("inEdgeKey")) $("inEdgeKey").value = (edgeCfg && edgeCfg.key) || "";
+
+  const b = $("badgeTTS");
+  if(edgeCfg){ b.className = "badge on"; b.textContent = "代理已就绪"; }
+  else { b.className = "badge off"; b.textContent = "用系统语音"; }
+  const es = $("edgeState");
+  if(es) es.textContent = edgeCfg ? "✔ 已启用：" + edgeCfg.url : "未填 → 走系统语音";
+}
+function saveEdge(){
+  const url = ($("inEdgeUrl").value || "").trim().replace(/\/+$/, "");
+  const key = ($("inEdgeKey").value || "").trim();
+  if(!/^https?:\/\//.test(url) || !key){
+    localStorage.removeItem(EDGE_CFG_KEY);
+    edgeCfg = null;
+    toast("没填地址或口令，已改为系统语音");
+  }else{
+    edgeCfg = { on:true, url, key, en:"en-US-AriaNeural", zh:"zh-CN-YunxiNeural" };
+    localStorage.setItem(EDGE_CFG_KEY, JSON.stringify(edgeCfg));
+    toast("代理已保存");
+  }
+  loadEdge();
+}
+let ttsAudio = null;
+
+function setVoiceMsg(s){ const el = $("voiceMsg"); if(el) el.textContent = s || ""; }
+
+/* 停掉正在播的那句：音频元素和系统语音都要掐，否则两句叠在一起 */
+function stopVoice(){
+  try{ if(ttsAudio){ ttsAudio.pause(); ttsAudio.src = ""; ttsAudio = null; } }catch(e){}
+  try{ speechSynthesis.cancel(); }catch(e){}
+}
+
+function speak(text){
+  if(!text) return;
+  lastAiText = text;
+  $("btnReplay").disabled = false;
+  if(edgeCfg){
+    /* 速率参数要和主程序一致，是 "+0%" 这种带符号百分比，直接传 0 服务器不认 */
+    const q = edgeCfg.url.replace(/\/+$/, "") + "/tts?k=" + encodeURIComponent(edgeCfg.key) +
+              "&v=" + encodeURIComponent(edgeCfg.en || "en-US-AriaNeural") +
+              "&r=" + encodeURIComponent("+0%") +
+              "&t=" + encodeURIComponent(text.slice(0, 380));
+    fetch(q, { cache:"no-store" })
+      .then(r => { if(!r.ok) throw new Error("代理返回 " + r.status); return r.blob(); })
+      .then(bl => { if(!bl || bl.size < 800) throw new Error("音频太短"); return playBlob(bl); })
+      .then(ok => { if(!ok) throw new Error("播放被拦"); setVoiceMsg("已用 Edge 代理发声"); })
+      .catch(err => { setVoiceMsg("代理没成（" + err.message + "），改用系统语音"); sysSpeak(text); });
+  }else{
+    setVoiceMsg("没配代理，用系统语音");
+    sysSpeak(text);
+  }
+}
+
+/* 系统语音：Chrome 有个老毛病——上一句还在播时立刻 cancel 再 speak，会整段静默。
+   所以先掐、等一小会儿、再 resume + speak。 */
+function sysSpeak(text){
+  try{
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-US";
+    u.rate = 0.95;
+    const vs = (speechSynthesis.getVoices && speechSynthesis.getVoices()) || [];
+    const v = vs.find(x => /^en[-_]US/i.test(x.lang) && /Google|Microsoft|Samantha|Aria|Jenny/i.test(x.name))
+           || vs.find(x => /^en/i.test(x.lang));
+    if(v) u.voice = v;
+    u.onerror = ev => {
+      const cur = ($("voiceMsg") || {}).textContent || "";
+      setVoiceMsg(cur ? cur + "；系统语音也失败：" + (ev.error || "unknown") : "系统语音出错：" + (ev.error || "unknown"));
+    };
+    stopVoice();
+    setTimeout(() => {
+      try{ speechSynthesis.resume(); speechSynthesis.speak(u); }catch(e){ setVoiceMsg("系统语音不可用：" + e.message); }
+    }, 140);
+  }catch(e){ setVoiceMsg("系统语音不可用：" + e.message); }
+}
+
+/* 播代理回来的音频：复用同一个 Audio 元素，避免每句都新建导致上一句还在响 */
+function playBlob(blob){
+  return new Promise(res => {
+    let url = null, done = false;
+    try{ url = URL.createObjectURL(blob); }catch(e){ return res(false); }
+    stopVoice();
+    const a = new Audio(url);
+    ttsAudio = a;
+    const fin = ok => {
+      if(done) return;
+      done = true;
+      try{ a.pause(); }catch(e){}
+      try{ URL.revokeObjectURL(url); }catch(e){}
+      if(ttsAudio === a) ttsAudio = null;
+      res(ok);
+    };
+    a.onended = () => fin(true);
+    a.onerror = () => fin(false);
+    const p = a.play();
+    if(p && p.catch) p.catch(() => fin(false));
+    setTimeout(() => fin(true), 60000);   /* 保险丝：卡住也别把队列堵死 */
+  });
+}
+
+/* ============================================================
+   语音识别：浏览器自带（免费、不用 key）。国内 Chrome 常常拿不到结果，
+   所以识别失败、超时、不支持时都要能把学生赶到"打字"这条路上。
+   ============================================================ */
+function initASR(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const b = $("badgeASR");
+  if(!SR){
+    b.className = "badge off"; b.textContent = "不支持，请打字";
+    return;
+  }
+  b.className = "badge on"; b.textContent = "浏览器识别可用";
+  recog = new SR();
+  recog.lang = "en-US";
+  recog.interimResults = true;
+  recog.maxAlternatives = 1;
+  recog.continuous = false;
+
+  recog.onresult = ev => {
+    let txt = "";
+    for(let i = ev.resultIndex; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+    $("inSay").value = txt.trim();
+  };
+  recog.onerror = ev => {
+    stopMicUI();
+    if(ev.error === "not-allowed" || ev.error === "service-not-allowed"){
+      toast("麦克风被拒绝，或浏览器不给用语音服务——请打字回答");
+    }else if(ev.error === "no-speech"){
+      toast("没听到声音，再说一次或打字");
+    }else{
+      toast("识别失败（" + ev.error + "），请打字回答");
+    }
+  };
+  recog.onend = () => {
+    stopMicUI();
+    /* 识别到的内容自动发出去，学生不用再点一次发送 */
+    if($("inSay").value.trim()) send();
+  };
+}
+function stopMicUI(){ recogOn = false; $("btnMic").classList.remove("live"); }
+function toggleMic(){
+  if(!recog){ toast("这个浏览器不支持语音识别，请打字"); return; }
+  if(recogOn){ try{ recog.stop(); }catch(e){} stopMicUI(); return; }
+  try{
+    $("inSay").value = "";
+    recog.start(); recogOn = true; $("btnMic").classList.add("live");
+  }catch(e){ toast("启动麦克风失败：" + e.message); }
+}
+
+/* ============================================================
+   提示词：一段 system 定角色和规矩，外加"这个词"的上下文。
+   关键几条设计：
+     · 每轮只说 1~2 句并抛回一个问题 —— 回合制才不会变成 AI 独角戏
+     · 中途不纠错，免得学生不敢说；纠错留到最后 summary
+     · 输出 JSON，前端好解析（回复 + 一句中文小提示）
+   ============================================================ */
+function systemPrompt(){
+  return [
+    "You are a warm, patient English speaking partner for a Chinese learner (about A2-B1).",
+    "Practice topic: the word \"" + word + "\"" + (mean ? " (Chinese meaning: " + mean + ")" : "") + ".",
+    exList.length ? "Example sentences the learner has seen: " + exList.join(" / ") : "",
+    "Rules:",
+    "1) Reply in 1-2 short English sentences, then ask ONE simple question that keeps the learner talking about this word or a closely related everyday situation.",
+    "2) Use A2-B1 vocabulary. Never lecture. Never list grammar rules.",
+    "3) Do NOT correct the learner's mistakes mid-conversation (just respond naturally).",
+    "4) Each reply also gives one short hint in Chinese (max 20 characters) suggesting what the learner could say next.",
+    "5) If the learner's English is unclear, gently offer a model phrase and invite them to repeat.",
+    "Output STRICT JSON only, no markdown: {\"reply\":\"<English>\",\"tip\":\"<Chinese hint>\"}"
+  ].filter(Boolean).join("\n");
+}
+function wrapPrompt(){
+  return [
+    "You are an English speaking coach. The learner just finished a short conversation about the word \"" + word + "\".",
+    "Transcript:",
+    turns.filter(t => t.role !== "sys").map(t => (t.role === "me" ? "Learner: " : "Coach: ") + t.text).join("\n"),
+    "Give feedback in Chinese, kind and concrete, based on what the learner actually said.",
+    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句夸奖，具体到他说对了什么>\",\"fix\":\"<一句最值得改的地方，给出更地道的说法>\",\"demo\":\"<一句可以直接背下来的示范句>\"}"
+  ].filter(Boolean).join("\n");
+}
+
+/* ============================================================
+   调模型：一套 fetch 走所有 OpenAI 兼容家
+   ============================================================ */
+async function llm(messages){
+  if(cfg.preset === "mock") return mockReply(messages);
+  if(!cfg.base || !cfg.model) throw new Error("还没填接口地址和模型");
+  const head = { "Content-Type":"application/json" };
+  if(cfg.key) head.Authorization = "Bearer " + cfg.key;
+  let r;
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const tm = setTimeout(() => { if(ctl) ctl.abort(); }, 45000);
+  try{
+    r = await fetch(cfg.base + "/chat/completions", {
+      method: "POST",
+      headers: head,
+      signal: ctl ? ctl.signal : undefined,
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: messages,
+        temperature: 0.7,
+        max_tokens: 400,
+        response_format: { type: "json_object" }
+      })
+    });
+  }catch(e){
+    clearTimeout(tm);
+    if(e && e.name === "AbortError") throw new Error("等了 45 秒还没回，可能是网络慢或模型排队，再试一次");
+    throw new Error("连不上接口（多半是跨域 CORS 或网络不通）。正式用请把请求放到 VPS 上转发：" + e.message);
+  }
+  clearTimeout(tm);
+  if(!r.ok){
+    const t = await r.text().catch(() => "");
+    throw new Error("接口返回 " + r.status + "：" + t.slice(0, 120));
+  }
+  const d = await r.json();
+  const txt = (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "";
+  return parseJson(txt);
+}
+function parseJson(txt){
+  try{ return JSON.parse(txt); }catch(e){}
+  const m = String(txt).match(/\{[\s\S]*\}/);
+  if(m){ try{ return JSON.parse(m[0]); }catch(e){} }
+  return { reply: String(txt).slice(0, 200), tip: "" };
+}
+/* 模拟模式：不联网也能把回合流程点一遍，用来判断交互顺不顺手 */
+let mockStep = 0;
+function mockReply(){
+  const lines = [
+    { reply: "Nice! Let's talk about \"" + word + "\". Have you seen one near your home?", tip: "可以说 Yes, there is one…" },
+    { reply: "Good. What does it look like? Try two or three words.", tip: "big / old / long / new" },
+    { reply: "OK! When do you usually pass it — morning or evening?", tip: "可以说 I pass it every morning." },
+    { reply: "Lovely. One last one: how would you tell a friend to meet you there?", tip: "Let's meet at the…" }
+  ];
+  const one = lines[Math.min(mockStep, lines.length - 1)];
+  mockStep++;
+  return Promise.resolve(one);
+}
+function mockWrap(){
+  return Promise.resolve({
+    score: 78,
+    good: "你用了 " + (word || "这个词") + " 并且句子完整，敢开口这一点很好。",
+    fix: "「" + word + "」前面加个冠词更自然：a / the。",
+    demo: "There is a small bridge over the river near my home."
+  });
+}
+
+/* ============================================================
+   对话流程
+   ============================================================ */
+function addBub(role, text, tip){
+  const d = document.createElement("div");
+  d.className = "bub " + (role === "me" ? "me" : role === "sys" ? "sys" : "ai");
+  d.textContent = text;
+  /* AI 每一句都挂个小喇叭：没听清、想再听一遍，点它就行（也方便排查是不是没声） */
+  if(role === "ai"){
+    const sp = document.createElement("button");
+    sp.className = "ghost";
+    sp.textContent = "🔊";
+    sp.title = "重听这一句";
+    sp.style.cssText = "margin-top:6px;padding:2px 8px;font-size:12px;border-radius:7px";
+    sp.onclick = ev => { ev.stopPropagation(); speak(text); };
+    d.appendChild(sp);
+  }
+  if(tip){
+    const t = document.createElement("div");
+    t.className = "tip";
+    t.textContent = "💡 " + tip;
+    d.appendChild(t);
+  }
+  $("log").appendChild(d);
+  $("log").scrollTop = 1e9;
+  d.scrollIntoView({ block:"end", behavior:"smooth" });
+  return d;
+}
+function history(){
+  const msgs = [{ role:"system", content: systemPrompt() }];
+  turns.filter(t => t.role === "ai" || t.role === "me").forEach(t => {
+    msgs.push({ role: t.role === "ai" ? "assistant" : "user", content: t.text });
+  });
+  return msgs;
+}
+async function start(){
+  if(running) return;
+  word = ($("inWord").value || "").trim().toLowerCase();
+  mean = ($("inMean").value || "").trim();
+  exList = ($("inEx").value || "").split("\n").map(s => s.trim()).filter(Boolean);
+  if(!word){ toast("先填一个单词"); return; }
+  turns = []; studentTurns = 0; mockStep = 0; lastAiText = "";
+  $("log").innerHTML = "";
+  $("wdLine").innerHTML = word + (mean ? " <em>" + mean + "</em>" : "");
+  $("btnWrap").disabled = false;
+  $("stateInfo").textContent = "AI 正在开口…";
+  $("btnStart").disabled = true;
+  running = true;
+  try{
+    const first = await llm([{ role:"system", content: systemPrompt() },
+                             { role:"user", content: "(The learner just started. Greet briefly and ask your first question about \"" + word + "\".)" }]);
+    const txt = first.reply || "";
+    turns.push({ role:"ai", text: txt });
+    addBub("ai", txt, first.tip);
+    speak(txt);
+    $("stateInfo").textContent = "轮到你说了";
+  }catch(e){
+    addBub("sys", "⚠️ " + e.message);
+    $("stateInfo").textContent = "出错了";
+  }finally{
+    running = false;
+    $("btnStart").disabled = false;
+    paintRound();
+    flushQueue();
+  }
+}
+async function send(){
+  const txt = ($("inSay").value || "").trim();
+  if(!txt) return;
+  if(running){
+    /* 别把学生的话悄悄丢掉：先记下，等 AI 说完自动发出去 */
+    queueText = txt;
+    $("inSay").value = "";
+    toast("AI 还在回，这句先记着，它说完就自动发");
+    return;
+  }
+  if(!turns.length){ toast("先点「开始对话」"); return; }
+  $("inSay").value = "";
+  turns.push({ role:"me", text: txt });
+  addBub("me", txt);
+  studentTurns++;
+  paintRound();
+  running = true;
+  $("stateInfo").textContent = "AI 在想…";
+  try{
+    if(studentTurns >= MAX_TURNS){
+      await wrap();
+      return;
+    }
+    const res = await llm(history());
+    const rep = res.reply || "";
+    turns.push({ role:"ai", text: rep });
+    addBub("ai", rep, res.tip);
+    speak(rep);
+    $("stateInfo").textContent = "轮到你说了";
+  }catch(e){
+    addBub("sys", "⚠️ " + e.message);
+    $("stateInfo").textContent = "出错了";
+  }finally{
+    running = false;
+    paintRound();
+    flushQueue();
+  }
+}
+async function wrap(){
+  running = true;
+  $("stateInfo").textContent = "AI 在点评…";
+  try{
+    const res = (cfg.preset === "mock")
+      ? await mockWrap()
+      : await llm([{ role:"system", content: wrapPrompt() }, { role:"user", content: "Please give the JSON feedback now." }]);
+    const s = typeof res.score === "number" ? res.score : "—";
+    const box = document.createElement("div");
+    box.className = "bub ai";
+    box.style.maxWidth = "94%";
+    box.innerHTML =
+      '<b>点评 · ' + s + ' 分</b>\n' +
+      '👍 ' + (res.good || "—") + '\n' +
+      '🛠 ' + (res.fix || "—") + '\n' +
+      '🗣 示范：' + (res.demo || "—");
+    $("log").appendChild(box);
+    box.scrollIntoView({ block:"end", behavior:"smooth" });
+    if(res.demo) speak(res.demo);
+    $("stateInfo").textContent = "本轮结束";
+    $("btnWrap").disabled = true;
+  }catch(e){
+    addBub("sys", "⚠️ 点评失败：" + e.message);
+  }finally{
+    running = false;
+    paintRound();
+    flushQueue();
+  }
+}
+function paintRound(){
+  $("roundInfo").textContent = "第 " + Math.min(studentTurns, MAX_TURNS) + " / " + MAX_TURNS + " 轮";
+}
+/* AI 说完后，把学生抢先前敲的那句补发出去 */
+function flushQueue(){
+  if(!queueText) return;
+  const q = queueText; queueText = "";
+  setTimeout(() => { $("inSay").value = q; send(); }, 400);
+}
+
+/* ============================================================
+   从主程序里"借"数据：同一个站点的 localStorage，直接读用户自己的词库
+   ============================================================ */
+function pickWord(){
+  let words = [], means = {}, exs = {};
+  try{ words = JSON.parse(localStorage.getItem("masterWords") || "[]"); }catch(e){}
+  try{ means = JSON.parse(localStorage.getItem("means") || "{}"); }catch(e){}
+  try{ exs   = JSON.parse(localStorage.getItem("examples") || "{}"); }catch(e){}
+  if(!Array.isArray(words) || !words.length){
+    toast("本机还没有词库，先手动填一个词试试");
+    return;
+  }
+  const w = words[Math.floor(Math.random() * words.length)];
+  const e = exs[w];
+  const list = Array.isArray(e) ? e : (e && Array.isArray(e.list) ? e.list : []);
+  $("inWord").value = w;
+  $("inMean").value = means[w] || "";
+  $("inEx").value = list.slice(0, 2).map(x => x.en || "").filter(Boolean).join("\n");
+  refreshCtxHint();
+  toast("已取词：" + w + "（共 " + words.length + " 个词）");
+}
+function refreshCtxHint(){
+  const w = ($("inWord").value || "").trim();
+  $("wdLine").innerHTML = (w || "（未填单词）") + (($("inMean").value || "").trim() ? " <em>" + $("inMean").value.trim() + "</em>" : "");
+  const n = ($("inEx").value || "").split("\n").filter(Boolean).length;
+  $("ctxHint").textContent = n ? "上下文：带了 " + n + " 个例句，AI 会顺着这些例句的场景聊" : "上下文：无例句时 AI 会自己编一个场景";
+}
+
+/* ---- 小提示 ---- */
+let toastT = null;
+function toast(msg){
+  let el = $("_toast");
+  if(!el){
+    el = document.createElement("div");
+    el.id = "_toast";
+    el.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:#243141;" +
+      "color:#e6edf3;padding:8px 14px;border-radius:999px;font-size:13px;z-index:99;border:1px solid #33404d";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.remove(), 2600);
+}
+
+/* ============================================================
+   事件绑定
+   ============================================================ */
+$("selPreset").onchange = applyPreset;
+$("btnSaveCfg").onclick = saveCfg;
+$("btnStart").onclick = start;
+$("btnSend").onclick = send;
+$("btnMic").onclick = toggleMic;
+$("btnWrap").onclick = () => { if(!running && turns.length) wrap(); };
+$("btnReplay").onclick = () => speak(lastAiText);
+$("btnPick").onclick = pickWord;
+$("btnSaveEdge").onclick = saveEdge;
+$("btnVoiceTest").onclick = () => {
+  setVoiceMsg("正在试…");
+  speak("Hello! This is a voice test for your speaking practice.");
+  setTimeout(() => { if(!$("voiceMsg").textContent || $("voiceMsg").textContent === "正在试…") setVoiceMsg("没听到声音？看下面提示或换浏览器"); }, 4000);
+};
+$("inSay").addEventListener("keydown", ev => { if(ev.key === "Enter") send(); });
+["inWord","inMean","inEx"].forEach(id => $(id).addEventListener("input", refreshCtxHint));
+
+loadCfg(); loadEdge(); initASR(); paintRound(); refreshCtxHint();
+
+/* 主程序的 Edge TTS 配置在本页打开后才加载完时，再读一次 */
+setTimeout(loadEdge, 1200);
+</script>
+</body>
+</html>
