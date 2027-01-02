@@ -73,7 +73,11 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>单词口语对话 · 试验页 <span>试跑版，暂不挂进主程序</span></h1>
+  <h1 id="pgTitle">单词口语对话 · 试验页 <span>试跑版，暂不挂进主程序</span></h1>
+  <style>/* 内嵌在主程序里时（?embed=1），把标题外壳省掉，只留词卡和对话区 */
+    body.embed .wrap{padding-top:10px}
+    body.embed #pgTitle{display:none}
+  </style>
 
   <!-- ① 单词与上下文 -->
   <div class="card">
@@ -411,7 +415,12 @@ function toggleMic(){
      · 中途不纠错，免得学生不敢说；纠错留到最后 summary
      · 输出 JSON，前端好解析（回复 + 一句中文小提示）
    ============================================================ */
+function teacherExtra(){
+  /* 老师/管理员在设置页里写的「AI 口语提示词」，同一个站点直接读 */
+  try{ return (localStorage.getItem("ai_prompt_extra") || "").trim(); }catch(e){ return ""; }
+}
 function systemPrompt(){
+  const extra = teacherExtra();
   return [
     "You are a very friendly English speaking partner for a Chinese beginner (A1, weak).",
     "Topic word: \"" + word + "\"" + (mean ? " (Chinese: " + mean + ")" : "") + ".",
@@ -423,6 +432,7 @@ function systemPrompt(){
     "3) Never use long clauses, idioms, phrasal verbs or difficult grammar. No lists. No lecturing.",
     "4) Do NOT correct mistakes in the middle. Just answer happily.",
     "5) Also give one Chinese hint, max 10 characters, e.g. \"可以说 Yes, I do.\"",
+    extra ? "EXTRA RULES FROM THE TEACHER (highest priority, follow them exactly):\n" + extra : "",
     "Output STRICT JSON only, no markdown: {\"reply\":\"<very simple English>\",\"tip\":\"<Chinese hint>\"}"
   ].filter(Boolean).join("\n");
 }
@@ -716,6 +726,7 @@ loadCfg(); loadEdge(); initASR(); paintRound(); refreshCtxHint();
    —— 带 w 就自动填好，auto=1 就直接开口，学生少点一次 */
 (function fromQuery(){
   const q = new URLSearchParams(location.search || "");
+  if(q.get("embed") === "1") document.body.classList.add("embed");
   const w = (q.get("w") || "").trim();
   if(!w) return;
   $("inWord").value = w;
