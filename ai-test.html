@@ -60,7 +60,10 @@
   .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);
     padding:9px 12px calc(9px + env(safe-area-inset-bottom));display:flex;gap:8px;
     max-width:760px;margin:0 auto}
-  .bar input{flex:1}
+  .bar input{flex:1;min-width:0}
+  button.mini{padding:7px 9px;font-size:13px;border-radius:8px;flex:0 0 auto}
+  /* 输入条：输入框在左，🗑 / 发送 / 话筒依次靠右，话筒永远最右（单手能按到） */
+  #btnLang.on{background:#1b3b57;border-color:#2f6f9e;color:#9fd0ff}
   .badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:999px;
     background:#243141;color:var(--dim);margin-right:6px}
   .badge.on{background:#163a2c;color:var(--ok)}
@@ -159,18 +162,21 @@
     </div>
   </div>
 
-  <div class="row" style="margin-bottom:14px">
+  <div class="row" style="margin-bottom:14px;justify-content:flex-end">
     <button id="btnStart">开始对话</button>
     <button class="ghost" id="btnWrap" disabled>结束并点评</button>
     <button class="ghost" id="btnReplay" disabled>重听 AI 最后一句</button>
+    <button class="ghost" id="btnClose" style="display:none">关闭</button>
   </div>
 </div>
 
 <!-- ④ 底部输入条 -->
 <div class="bar">
-  <button class="mic" id="btnMic" title="点一下开始说，说完再点一下">🎤</button>
   <input id="inSay" placeholder="也可以直接打字回答…" autocomplete="off">
+  <button class="ghost mini" id="btnLang" title="语音识别语言：EN 练英文，中 让你用中文提问">EN</button>
+  <button class="ghost mini" id="btnClear" title="清空输入（清了重说或重打）">🗑</button>
   <button id="btnSend">发送</button>
+  <button class="mic" id="btnMic" title="点一下开始说，说完再点一下">🎤</button>
 </div>
 
 <script>
@@ -300,47 +306,66 @@ function stopVoice(){
   try{ speechSynthesis.cancel(); }catch(e){}
 }
 
-function speak(text){
-  if(!text) return;
-  lastAiText = text;
-  $("btnReplay").disabled = false;
+/* 朗读一句话。lang: "en"（默认）| "zh"。返回 Promise，播完 resolve，方便排两句连播 */
+function speak(text, lang){
+  if(!text) return Promise.resolve(false);
+  const cn = lang === "zh";
+  if(!cn){                       /* 只有英文才是"AI 最后一句"，重听按钮只认它 */
+    lastAiText = text;
+    $("btnReplay").disabled = false;
+  }
+  const voice = cn ? (edgeCfg && edgeCfg.zh ? edgeCfg.zh : "zh-CN-YunxiNeural")
+                   : (edgeCfg && edgeCfg.en ? edgeCfg.en : "en-US-AriaNeural");
   if(edgeCfg){
     /* 速率参数要和主程序一致，是 "+0%" 这种带符号百分比，直接传 0 服务器不认 */
     const q = edgeCfg.url.replace(/\/+$/, "") + "/tts?k=" + encodeURIComponent(edgeCfg.key) +
-              "&v=" + encodeURIComponent(edgeCfg.en || "en-US-AriaNeural") +
+              "&v=" + encodeURIComponent(voice) +
               "&r=" + encodeURIComponent("+0%") +
               "&t=" + encodeURIComponent(text.slice(0, 380));
-    fetch(q, { cache:"no-store" })
+    return fetch(q, { cache:"no-store" })
       .then(r => { if(!r.ok) throw new Error("代理返回 " + r.status); return r.blob(); })
       .then(bl => { if(!bl || bl.size < 800) throw new Error("音频太短"); return playBlob(bl); })
-      .then(ok => { if(!ok) throw new Error("播放被拦"); setVoiceMsg("已用 Edge 代理发声"); })
-      .catch(err => { setVoiceMsg("代理没成（" + err.message + "），改用系统语音"); sysSpeak(text); });
-  }else{
-    setVoiceMsg("没配代理，用系统语音");
-    sysSpeak(text);
+      .then(ok => { if(!ok) throw new Error("播放被拦"); setVoiceMsg("已用 Edge 代理发声"); return true; })
+      .catch(err => { setVoiceMsg("代理没成（" + err.message + "），改用系统语音"); return sysSpeak(text, cn); });
+  }
+  setVoiceMsg("没配代理，用系统语音");
+  return sysSpeak(text, cn);
+}
+/* 排着播：中文点评 → 英文示范，别叠在一起 */
+async function speakSeq(items){
+  for(const it of items){
+    if(!it || !it.text) continue;
+    try{ await speak(it.text, it.lang); }catch(e){}
   }
 }
 
 /* 系统语音：Chrome 有个老毛病——上一句还在播时立刻 cancel 再 speak，会整段静默。
    所以先掐、等一小会儿、再 resume + speak。 */
-function sysSpeak(text){
+function sysSpeak(text, cn){
   try{
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-US";
-    u.rate = 0.95;
+    u.lang = cn ? "zh-CN" : "en-US";
+    u.rate = cn ? 1 : 0.95;
     const vs = (speechSynthesis.getVoices && speechSynthesis.getVoices()) || [];
-    const v = vs.find(x => /^en[-_]US/i.test(x.lang) && /Google|Microsoft|Samantha|Aria|Jenny/i.test(x.name))
-           || vs.find(x => /^en/i.test(x.lang));
+    const v = cn
+      ? (vs.find(x => /^zh[-_](CN|Hans)/i.test(x.lang) && /Google|Microsoft|Huihui|Xiaoxiao|Yaoyao/i.test(x.name))
+         || vs.find(x => /^zh/i.test(x.lang)))
+      : (vs.find(x => /^en[-_]US/i.test(x.lang) && /Google|Microsoft|Samantha|Aria|Jenny/i.test(x.name))
+         || vs.find(x => /^en/i.test(x.lang)));
     if(v) u.voice = v;
     u.onerror = ev => {
       const cur = ($("voiceMsg") || {}).textContent || "";
       setVoiceMsg(cur ? cur + "；系统语音也失败：" + (ev.error || "unknown") : "系统语音出错：" + (ev.error || "unknown"));
     };
     stopVoice();
-    setTimeout(() => {
-      try{ speechSynthesis.resume(); speechSynthesis.speak(u); }catch(e){ setVoiceMsg("系统语音不可用：" + e.message); }
-    }, 140);
-  }catch(e){ setVoiceMsg("系统语音不可用：" + e.message); }
+    return new Promise(res => {
+      u.onend = () => res(true);
+      setTimeout(() => {
+        try{ speechSynthesis.resume(); speechSynthesis.speak(u); }catch(e){ setVoiceMsg("系统语音不可用：" + e.message); res(false); }
+      }, 140);
+      setTimeout(() => res(true), 30000);   /* 保险丝：卡住也别把后面的句子堵死 */
+    });
+  }catch(e){ setVoiceMsg("系统语音不可用：" + e.message); return Promise.resolve(false); }
 }
 
 /* 播代理回来的音频：复用同一个 Audio 元素，避免每句都新建导致上一句还在响 */
@@ -372,6 +397,18 @@ function playBlob(blob){
    所以识别失败、超时、不支持时都要能把学生赶到"打字"这条路上。
    ============================================================ */
 let asrBuf = "";        /* 本次「按下话筒 → 再按一下」之间识别到的内容 */
+/* 识别语言：默认只认英文（练口语）。要问中文就把开关切到「中」，
+   识别完这一句自动切回英文，免得下一轮英文答案被中文模型糟蹋 */
+let asrLang = "en";
+function asrTag(){ return asrLang === "zh" ? "zh-CN" : "en-US"; }
+function paintLang(){
+  const b = $("btnLang");
+  if(!b) return;
+  const cn = asrLang === "zh";
+  b.textContent = cn ? "中" : "EN";
+  b.classList.toggle("on", cn);
+  b.title = cn ? "现在用中文识别（问问题用）；说完一句自动切回 EN" : "现在用英文识别（练口语）；点一下切到中文提问";
+}
 
 function initASR(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -382,7 +419,7 @@ function initASR(){
   }
   b.className = "badge on"; b.textContent = "浏览器识别可用";
   recog = new SR();
-  recog.lang = "en-US";
+  recog.lang = asrTag();
   recog.interimResults = true;
   recog.maxAlternatives = 1;
   recog.continuous = true;      /* 一次按键期间一直听，别一停顿就断 */
@@ -426,17 +463,19 @@ function toggleMic(){
     try{ recog.stop(); }catch(e){}
     stopMicUI();
     const t = ($("inSay").value || "").trim();
+    if(asrLang === "zh"){ asrLang = "en"; paintLang(); }   /* 中文问完一句，自动回英文 */
     if(t) send();
     else toast("没识别到内容，再说一次或直接打字");
     return;
   }
-  /* 第一下＝开始听：先把 AI 的声音掐掉，否则话筒会把 AI 的话再录进来（这是重复的根源） */
+  /* 第一下＝开始听：先把 AI 的声音掐掉，否则话筒会把 AI 的话再录进来（这是重复的根源）。
+     注意别在这里清掉「可以这样说」的提示行——学生正照着念，提示要留着 */
   try{ stopVoice(); }catch(e){}
-  clearHint();
   try{
+    recog.lang = asrTag();
     $("inSay").value = ""; asrBuf = "";
     recog.start(); recogOn = true; $("btnMic").classList.add("live");
-    if($("stateInfo")) $("stateInfo").textContent = "正在听…（说完再点一下话筒）";
+    if($("stateInfo")) $("stateInfo").textContent = asrLang === "zh" ? "正在听中文…（说完再点一下话筒）" : "正在听…（说完再点一下话筒）";
   }catch(e){ toast("启动麦克风失败：" + e.message); }
 }
 
@@ -462,32 +501,39 @@ const Q_TYPES = [
   "how you feel about it",
   "why it is useful"
 ];
+/* 例句难度：老师/学生可切。easy＝4-6 词极简句（默认，中小学生），normal＝5-7 词 */
+function aiLevel(){
+  try{ return localStorage.getItem("ai_level") === "normal" ? "normal" : "easy"; }catch(e){ return "easy"; }
+}
+function sentRange(){ return aiLevel() === "normal" ? { min:5, max:7, txt:"5-7" } : { min:4, max:6, txt:"4-6" }; }
 function systemPrompt(){
   const extra = teacherExtra();
+  const R = sentRange();
   /* 已经说过的话列出来：模型很容易原地重复，明着告诉它更管用 */
   const said = turns.filter(t => t.role === "ai").map(t => "- " + t.text).slice(-6).join("\n");
   return [
     "You are Amy, a warm English speaking buddy for a Chinese student aged 9-15 (CEFR A1-A2).",
     "Today you are chatting about the word \"" + word + "\"" + (mean ? " (" + mean + ")" : "") + ".",
-    exList.length ? "A sentence the student has seen: " + exList[0] : "",
+    exList.length ? "A sentence the student has seen (you may simplify it, do NOT copy it if it is long): " + exList[0] : "",
     "HOW YOU TALK",
     "- Sound like a real person, not a textbook: one or two short sentences, then one easy question.",
     "- Everyday spoken words only. No idioms, no long clauses, no lecturing.",
-    "- The example sentence you say must be 5-7 words, must be true, and must sound like real daily life.",
+    "- The example sentence you say MUST be " + R.txt + " words, true, and sound like real daily life.",
+    "- Use only very common words. Never use clauses (no that / which / because / when / if), no abstract nouns, no 3-syllable academic words.",
     "- Your question must be 3-6 words and answerable in 1-5 words.",
     "- Never repeat a sentence or a question you already said. Each turn take a new angle (" + Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ").",
-    "- If the student makes a basic grammar mistake, fix it in ONE short line and move on. Never say \"wrong\", never use grammar terms.",
+    "- If the student makes a basic grammar mistake in their LAST message, fix it in ONE short line and move on. Never say \"wrong\", never use grammar terms.",
     "- If the student asks you something (translate / say it again / correct my last sentence), answer that first in one short line — Chinese is allowed there — then continue only if a question still fits.",
     "- Never talk about religion, politics, war or anything sensitive.",
     "- Be encouraging. Short beats clever.",
     said ? "ALREADY SAID — never repeat or paraphrase these:\n" + said : "",
     extra ? "EXTRA RULES FROM THE TEACHER (highest priority):\n" + extra : "",
     "OUTPUT strict JSON only, no markdown:",
-    '{"say":"your natural English reply, may contain the 5-7 word example sentence",' +
+    '{"say":"your natural English reply, may contain the ' + R.txt + ' word example sentence",' +
     '"ask":"one short English question; empty string if no new question fits",' +
     '"hint_en":"a natural 2-5 word answer the student could read aloud — make it fit this question, never a fixed template like Yes I do",' +
-    '"fix":"only if the student made a real mistake: the corrected sentence in plain English, plus a few Chinese characters in brackets, e.g. I have two bags.（用 have）; else empty",' +
-    '"demo":"empty when fix already gives the sentence; only for a different short example; else empty",' +
+    '"fix":"only if the student\'s LAST message had a real mistake: the corrected sentence in plain English, plus a few Chinese characters in brackets, e.g. I have two bags.（用 have）; else empty",' +
+    '"demo":"empty when fix already gives the sentence; only for a different short English example; else empty",' +
     '"meta":true if this turn answered the student\'s own request, false otherwise}'
   ].filter(Boolean).join("\n");
 }
@@ -496,8 +542,8 @@ function wrapPrompt(){
     "You are an English speaking coach for a Chinese student aged 9-15 (A1-A2). The learner just practiced the word \"" + word + "\".",
     "Transcript:",
     turns.filter(t => t.role !== "sys").map(t => (t.role === "me" ? "Learner: " : "Coach: ") + t.text).join("\n"),
-    "Reply in simple Chinese, short and kind. No grammar terms.",
-    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句夸奖>\",\"fix\":\"<一句话说清怎么说更自然>\",\"demo\":\"<一句 5-7 词的简单示范句>\"}"
+    "Reply in simple Chinese, short and kind for good/fix. No grammar terms.",
+    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句中文夸奖>\",\"fix\":\"<一句中文，说清怎么说更自然>\",\"demo\":\"<一句 English only, " + sentRange().txt + " words, the corrected sentence>\"}"
   ].filter(Boolean).join("\n");
 }
 
@@ -698,7 +744,7 @@ async function askAI(stage, metaAsk){
     const reply = joinReply(res);
     const sent  = String(res.say || "").replace(/[.?!][\s\S]*$/, "").trim();
     const cn    = /[\u4e00-\u9fa5]/.test(reply) && !allowCn;
-    const long  = sentWords(res) > 8;
+    const long  = sentWords(res) > sentRange().max;
     const dup   = !reply || prevReply.includes(normText(reply));
     const dupS  = !!sent && prevSent.includes(normText(sent));
     const taut  = tautology(res.say || "", res.ask || "");
@@ -706,12 +752,12 @@ async function askAI(stage, metaAsk){
     const why = [];
     if(dup) why.push("your reply was empty or repeated one you already said");
     if(dupS) why.push("your example sentence repeated one you already said");
-    if(long) why.push("your example sentence was longer than 7 words, make it 5 to 7 words");
+    if(long) why.push("your example sentence was longer than " + sentRange().max + " words, make it " + sentRange().txt + " words");
     if(taut) why.push("your question just repeated your own sentence");
     if(cn) why.push("reply in English only, Chinese is allowed only in \"fix\"");
     const msgs = stage.slice();
     msgs.push({ role:"user", content:"(Fix this and only this: " + why.join("; ") +
-      ". Say ONE new true everyday sentence of 5-7 words about \"" + word + "\", then one short question about " +
+      ". Say ONE new true everyday sentence of " + sentRange().txt + " words about \"" + word + "\", then one short question about " +
       Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ". Output JSON only.)" });
     try{ res = await llm(msgs, 0.85); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
   }
@@ -740,7 +786,7 @@ async function start(){
   running = true;
   try{
     const first = await askAI([{ role:"system", content: systemPrompt() },
-                               { role:"user", content: "(The student just opened this page. Say hi in one short line, say ONE 5-7 word example sentence about \"" + word + "\", then ask your first easy question about \"" + word + "\".)" }], false);
+                               { role:"user", content: "(The student just opened this page. Say hi in one short line, say ONE " + sentRange().txt + " word example sentence about \"" + word + "\", then ask your first easy question about \"" + word + "\".)" }], false);
     const txt = first.reply || "";
     turns.push({ role:"ai", text: txt });
     const bub = addBub("ai", txt, first.fixTxt);
@@ -771,7 +817,7 @@ async function send(){
   clearHint();
   $("inSay").value = "";
   turns.push({ role:"me", text: txt });
-  addBub("me", txt);
+  const meBub = addBub("me", txt);   /* 纠错要贴回"我说的那句"下面，不能挂到下一回合去 */
   studentTurns++;
   paintRound();
   const metaAsk = isMetaAsk(txt);
@@ -783,10 +829,19 @@ async function send(){
     const meta = metaAsk;   /* 以学生这句话本身为准，别让模型自报的 meta 把轮数吃掉 */
     /* 学生是在提问/让纠错（meta）：这一轮不算练口语的轮数，也不催他再答 */
     if(meta) studentTurns = Math.max(0, studentTurns - 1);
-    turns.push({ role:"ai", text: rep });
+    /* 纠错行挂在我自己那句下面：同一回合内就看见，不跟着 AI 的新问题跑 */
     let fixLine = res.fixTxt;
     if(res.demoTxt && normText(res.demoTxt) !== normText(res.fixTxt)) fixLine += "　示范：" + res.demoTxt;
-    const bub = addBub("ai", rep, fixLine.trim());
+    if(fixLine && meBub){
+      const t = document.createElement("div");
+      t.className = "tip";
+      t.style.opacity = "0.95";
+      t.textContent = "✏️ " + fixLine;
+      meBub.appendChild(t);
+      meBub.scrollIntoView({ block:"nearest" });
+    }
+    turns.push({ role:"ai", text: rep });
+    const bub = addBub("ai", rep);
     speak(rep);
     paintRound();
     $("stateInfo").textContent = meta ? "你说完了，继续练" : "轮到你说了";
@@ -811,20 +866,27 @@ async function wrap(){
       ? await mockWrap()
       : await llm([{ role:"system", content: wrapPrompt() }, { role:"user", content: "Please give the JSON feedback now." }]);
     const s = typeof res.score === "number" ? res.score : "—";
+    const goodTxt = String(res.good || "—");
+    const fixTxt2 = String(res.fix || "—");
+    /* 示范必须是英文：模型偶尔写中文示范，用英文音念中文就是"文字中文、声音英文"的来源 */
+    const demoTxt = stripCn(res.demo || "");
     const box = document.createElement("div");
     box.className = "bub ai";
     box.style.maxWidth = "94%";
     box.innerHTML =
       '<b>点评 · ' + s + ' 分</b>\n' +
-      '👍 ' + (res.good || "—") + '\n' +
-      '🛠 ' + (res.fix || "—") + '\n' +
-      '🗣 示范：' + (res.demo || "—");
+      '👍 ' + goodTxt + '\n' +
+      '🛠 ' + fixTxt2 + '\n' +
+      '🗣 示范：' + (demoTxt || "—");
     $("log").appendChild(box);
     box.scrollIntoView({ block:"end", behavior:"smooth" });
     scrollLogToEnd();
-    if(res.demo) speak(res.demo);
+    /* 先中文读点评，再英文读示范，两句分开念（一条语音里中英混着念必然错位） */
     $("stateInfo").textContent = "本轮结束";
     $("btnWrap").disabled = true;
+    $("btnClose").style.display = "";
+    const zhSay = "点评：" + s + " 分。" + (goodTxt !== "—" ? goodTxt : "") + (fixTxt2 !== "—" ? " " + fixTxt2 : "");
+    speakSeq([{ text: zhSay, lang:"zh" }, { text: demoTxt, lang:"en" }]);
   }catch(e){
     addBub("sys", "⚠️ 点评失败：" + e.message);
   }finally{
@@ -898,6 +960,28 @@ $("btnMic").onclick = toggleMic;
 $("btnWrap").onclick = () => { if(!running && turns.length) wrap(); };
 $("btnReplay").onclick = () => speak(lastAiText);
 $("btnPick").onclick = pickWord;
+/* 清空按钮：只清输入框（打错的字、误录的 AI 声音），不动对话记录 */
+$("btnClear").onclick = () => {
+  $("inSay").value = ""; asrBuf = "";
+  try{ if(recogOn){ recog.abort(); stopMicUI(); } }catch(e){}
+  $("inSay").focus();
+  toast("已清空，重新说或重新打");
+};
+/* 识别语言开关：EN（练口语）/ 中（用中文问问题） */
+$("btnLang").onclick = () => {
+  asrLang = asrLang === "zh" ? "en" : "zh";
+  paintLang();
+  if(recog) recog.lang = asrTag();
+  toast(asrLang === "zh" ? "语音识别切到中文：现在可以问「这句怎么翻译」" : "语音识别切回英文：正常练口语");
+};
+/* 关闭：在 App 内嵌时通知外层把这一层收掉；单独打开本页时退回上一页 */
+$("btnClose").onclick = () => {
+  try{ stopVoice(); }catch(e){}
+  try{ if(window.parent && window.parent !== window){ window.parent.postMessage({ type:"wr-ai-close" }, "*"); return; } }catch(e){}
+  if(document.body.classList.contains("embed")) return;
+  history.back();
+};
+paintLang();
 $("btnSaveEdge").onclick = saveEdge;
 $("btnVoiceTest").onclick = () => {
   setVoiceMsg("正在试…");

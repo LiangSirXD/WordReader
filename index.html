@@ -551,6 +551,14 @@ body[data-theme="dark"] input,body[data-theme="dark"] textarea,body[data-theme="
         <input type="number" id="aiTurns" min="2" max="8" step="1" value="4" style="width:92px" />
         <span class="hint" style="margin:0">2–8 轮，默认 4；学生少就多开两轮</span>
       </div>
+      <div class="row" style="margin-bottom:10px">
+        <label style="min-width:96px">例句难度</label>
+        <select id="aiLevel" style="width:auto">
+          <option value="easy">简单（4–6 词，小学初中起步）</option>
+          <option value="normal">普通（5–7 词，能读懂完整短句）</option>
+        </select>
+        <span class="hint" style="margin:0">只影响 AI 说的例句长度和用词，学生端自动跟着走</span>
+      </div>
       <textarea id="aiPromptExtra" rows="5" placeholder="例如：只用 5 个词以内；每次只问 Yes / No 的问题；学生答对了就夸一句 Good job!"></textarea>
       <div class="btn-group" style="margin-top:10px">
         <button class="primary" onclick="saveAiPrompt()"><b>保存提示词</b><span>立刻生效，下次同步带给学生</span></button>
@@ -1137,7 +1145,8 @@ function collectState(){
     study: study,                    /* 学习档案：老版本读到会忽略，不影响兼容 */
     prof: { name: (profCurrent() || {}).name || "", role: profRole(profCurrent()) },
     ai: { promptExtra: localStorage.getItem(AI_PROMPT_KEY) || "",
-          turns: parseInt(localStorage.getItem(AI_TURNS_KEY) || "4", 10) || 4 },   /* 老师设的 AI 口语策略，跟账号一起走 */
+          turns: parseInt(localStorage.getItem(AI_TURNS_KEY) || "4", 10) || 4,
+          level: localStorage.getItem(AI_LEVEL_KEY) === "normal" ? "normal" : "easy" },   /* 老师设的 AI 口语策略，跟账号一起走 */
     settings: collectSettings()
   };
 }
@@ -1192,6 +1201,9 @@ function applyState(s, opt){
       else localStorage.removeItem(AI_PROMPT_KEY);
       if(typeof s.ai.turns === "number" && s.ai.turns >= 2 && s.ai.turns <= 8){
         localStorage.setItem(AI_TURNS_KEY, String(Math.round(s.ai.turns)));
+      }
+      if(s.ai.level === "normal" || s.ai.level === "easy"){
+        localStorage.setItem(AI_LEVEL_KEY, s.ai.level);
       }
     }catch(e){}
     if(typeof aiPromptLoad === "function") aiPromptLoad();
@@ -2986,6 +2998,7 @@ function showStage(i){
    ============================================================ */
 const AI_PROMPT_KEY = "ai_prompt_extra";
 const AI_TURNS_KEY = "ai_turns";
+const AI_LEVEL_KEY = "ai_level";          /* easy＝4-6 词；normal＝5-7 词 */
 function aiPromptLoad(){
   const t = $("aiPromptExtra"); if(!t) return;
   t.value = localStorage.getItem(AI_PROMPT_KEY) || "";
@@ -2994,9 +3007,12 @@ function aiPromptLoad(){
     const v = parseInt(localStorage.getItem(AI_TURNS_KEY) || "4", 10);
     n.value = (v >= 2 && v <= 8) ? v : 4;
   }
+  const lv = $("aiLevel");
+  if(lv) lv.value = localStorage.getItem(AI_LEVEL_KEY) === "normal" ? "normal" : "easy";
   const st = $("aiPromptStatus");
   if(st) st.textContent = (t.value ? "当前：已设置自定义提示词" : "当前：使用默认提示词") +
-    " · 每轮 " + (($("aiTurns") || {}).value || 4) + " 轮";
+    " · 每轮 " + (($("aiTurns") || {}).value || 4) + " 轮 · 例句" +
+    ((($("aiLevel") || {}).value === "normal") ? " 5–7 词" : " 4–6 词");
 }
 function saveAiPrompt(){
   const v = (($("aiPromptExtra") || {}).value || "").trim();
@@ -3004,9 +3020,11 @@ function saveAiPrompt(){
   let n = parseInt((($("aiTurns") || {}).value || "4"), 10);
   if(!(n >= 2 && n <= 8)) n = 4;
   localStorage.setItem(AI_TURNS_KEY, String(n));
+  const lv = (($("aiLevel") || {}).value === "normal") ? "normal" : "easy";
+  localStorage.setItem(AI_LEVEL_KEY, lv);
   save();                        /* 标脏 → 走既有的自动上传，学生端登录/拉取时一起拿到 */
   aiPromptLoad();
-  toast("已保存：提示词 + " + n + " 轮");
+  toast("已保存：提示词 + " + n + " 轮 + 例句" + (lv === "normal" ? " 5–7 词" : " 4–6 词"));
 }
 function resetAiPrompt(){
   if(!confirm("清空自定义提示词，回到默认的「短句 + 简单问句」？")) return;
@@ -3037,6 +3055,11 @@ function closeAiTalk(){
   if(ov) ov.classList.add("hidden");
   if(f) f.src = "about:blank";               /* 关掉顺手把里面的语音也停掉 */
 }
+/* 口语页底部的「关闭」按钮发消息回来，这里负责收掉整层（单手构得到） */
+window.addEventListener("message", ev => {
+  const d = ev.data;
+  if(d && (d.type === "wr-ai-close" || d === "wr-ai-close")) closeAiTalk();
+});
 
 /* 拼读节奏：块内紧凑，块间留足——对比出来才像“分组”，否则整串平铺过去
    块间停顿不写死，用设置里的「音节间隔」，想更明显就把那个值调大 */
