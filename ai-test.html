@@ -190,7 +190,7 @@ function turnLimit(){
 /* 正式路子：走自己 VPS 的 /ai/v1 转发，Key 留在服务器上，前端只带一个口令 */
 const VPS_BASE  = "https://177.4.37.251.nip.io/ai/v1";
 const VPS_TOKEN = "ai6ea804dbc25197f3";
-const VPS_MODEL = "Qwen/Qwen2.5-7B-Instruct";
+const VPS_MODEL = "Qwen/Qwen2.5-32B-Instruct";
 
 let cfg = { preset:"vps", base:VPS_BASE, model:VPS_MODEL, key:VPS_TOKEN };
 let word = "", mean = "", exList = [];
@@ -432,6 +432,7 @@ function toggleMic(){
   }
   /* 第一下＝开始听：先把 AI 的声音掐掉，否则话筒会把 AI 的话再录进来（这是重复的根源） */
   try{ stopVoice(); }catch(e){}
+  clearHint();
   try{
     $("inSay").value = ""; asrBuf = "";
     recog.start(); recogOn = true; $("btnMic").classList.add("live");
@@ -440,11 +441,13 @@ function toggleMic(){
 }
 
 /* ============================================================
-   提示词：一段 system 定角色和规矩，外加"这个词"的上下文。
-   关键几条设计：
-     · 每轮只说 1~2 句并抛回一个问题 —— 回合制才不会变成 AI 独角戏
-     · 中途不纠错，免得学生不敢说；纠错留到最后 summary
-     · 输出 JSON，前端好解析（回复 + 一句中文小提示）
+   提示词：一段 system 定人设 + 少量硬约束，外加"这个词"的上下文。
+   设计要点：
+     · 像真人说话：1~2 短句 + 一个简单问句（回合制，不是 AI 独角戏）
+     · 例句硬性 5~7 词、问句 3~6 词，前端还会再数一遍
+     · 有错就一句话轻纠 + 示范（不讲课、不用语法术语）
+     · 学生主动提问走 meta 通道：先答他，允许中文
+     · 输出 JSON，前端好解析（say / ask / hint_en / fix / demo / meta）
    ============================================================ */
 function teacherExtra(){
   /* 老师/管理员在设置页里写的「AI 口语提示词」，同一个站点直接读 */
@@ -452,54 +455,49 @@ function teacherExtra(){
 }
 /* 每轮换一个提问角度：小模型自己不会换，就按轮次硬指定，重复率立刻降下来 */
 const Q_TYPES = [
-  "where it is or where you see it (e.g. Is there a guard at your school?)",
-  "who does it, or when (e.g. Who works at night?)",
-  "whether YOU do something with it (e.g. Do you talk to a guard?)",
-  "how many there are, or how often you see it (e.g. How many guards are there?)",
-  "your own feeling or choice (e.g. Do you like the night guard?)",
-  "why it is useful, or what would happen without it (e.g. Why do we need a guard?)"
+  "where it is or where you see it",
+  "who does it, or when",
+  "whether YOU do something with it",
+  "how many there are, or how often",
+  "how you feel about it",
+  "why it is useful"
 ];
 function systemPrompt(){
   const extra = teacherExtra();
-  /* 把已经问过的问题列出来：小模型很容易原地重复，明着告诉它更管用 */
-  const asked = turns.filter(t => t.role === "ai").map(t => t.text).slice(-6)
-    .map(s => "- " + s).join("\n");
-  const turnNo = Math.max(1, studentTurns + 1);
-  const qType = Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)];
+  /* 已经说过的话列出来：模型很容易原地重复，明着告诉它更管用 */
+  const said = turns.filter(t => t.role === "ai").map(t => "- " + t.text).slice(-6).join("\n");
   return [
-    "You are a warm, natural English speaking partner for a Chinese beginner (A1, weak).",
-    "Today's word: \"" + word + "\"" + (mean ? " (Chinese: " + mean + ")" : "") + ".",
-    exList.length ? "The learner has seen this sentence: " + exList[0] + " — do NOT copy it; say your own new sentence." : "",
-    "STYLE:",
-    "1) First write ONE natural, true sentence that actually fits this word and an everyday situation. It must make real sense — never a random fact.",
-    "2) Then ask ONE question about this word that a real person would ask. It must fit THIS word (about a guard: \"Is there a guard near your home?\"; about supplies: \"Do you have water at home?\").",
-    "3) NEVER ask \"Is it big or small?\" — that question only fits when the learner is actually talking about size.",
-    "4) Keep everything very simple: total under 16 words, A1 words only, no idioms, no long clauses.",
-    "5) The answer must be easy to say in 1-5 words (yes/no, or a choice).",
-    "6) NEVER ask a question that just repeats your own sentence (bad: \"A guard works at night. Does a guard work at night?\"). Never say the same sentence twice.",
-    "6b) This is turn " + turnNo + " of the conversation. For this turn, ask about: " + qType + ".",
-    asked ? "What you already said (do NOT repeat or rephrase these):\n" + asked : "",
-    "7) The learner's text may come from messy speech recognition. Never repeat their words back; just respond naturally.",
-    "8) Do not correct mistakes mid-conversation.",
-    "9) \"reply\" MUST end with a question (with a question mark). The Chinese hint \"tip\" is only a Chinese hint — it must never contain an English question.",
-    "9b) \"tip\" must be Chinese only, max 10 characters, like \"可以说 Yes, I do.\"",
-    "10) If the word is abstract (economy, automation, supplies), do not ask \"what do you think\"; give one plain true sentence, then a yes/no question about daily life.",
-    "11) Never talk about religion, politics, war or anything sensitive.",
-    "12) If the learner asks something off-topic, answer it in ONE very short sentence, then return to the word with an easy question.",
-    "13) LANGUAGE: \"reply\" is ALWAYS English only — never Chinese, even if the learner writes Chinese. Only \"tip\" is Chinese.",
-    "Example (word = guard): {\"reply\":\"A guard keeps people safe. Is there a guard at your school?\",\"tip\":\"可以说 Yes, there is.\"}",
-    "Example (word = bridge): {\"reply\":\"A bridge goes over a river. Do you walk on a bridge?\",\"tip\":\"可以说 Yes, I do.\"}",
-    extra ? "EXTRA RULES FROM THE TEACHER (highest priority, follow them exactly):\n" + extra : "",
-    "Output STRICT JSON only, no markdown: {\"reply\":\"<very simple English>\",\"tip\":\"<Chinese hint>\"}"
+    "You are Amy, a warm English speaking buddy for a Chinese student aged 9-15 (CEFR A1-A2).",
+    "Today you are chatting about the word \"" + word + "\"" + (mean ? " (" + mean + ")" : "") + ".",
+    exList.length ? "A sentence the student has seen: " + exList[0] : "",
+    "HOW YOU TALK",
+    "- Sound like a real person, not a textbook: one or two short sentences, then one easy question.",
+    "- Everyday spoken words only. No idioms, no long clauses, no lecturing.",
+    "- The example sentence you say must be 5-7 words, must be true, and must sound like real daily life.",
+    "- Your question must be 3-6 words and answerable in 1-5 words.",
+    "- Never repeat a sentence or a question you already said. Each turn take a new angle (" + Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ").",
+    "- If the student makes a basic grammar mistake, fix it in ONE short line and move on. Never say \"wrong\", never use grammar terms.",
+    "- If the student asks you something (translate / say it again / correct my last sentence), answer that first in one short line — Chinese is allowed there — then continue only if a question still fits.",
+    "- Never talk about religion, politics, war or anything sensitive.",
+    "- Be encouraging. Short beats clever.",
+    said ? "ALREADY SAID — never repeat or paraphrase these:\n" + said : "",
+    extra ? "EXTRA RULES FROM THE TEACHER (highest priority):\n" + extra : "",
+    "OUTPUT strict JSON only, no markdown:",
+    '{"say":"your natural English reply, may contain the 5-7 word example sentence",' +
+    '"ask":"one short English question; empty string if no new question fits",' +
+    '"hint_en":"a natural 2-5 word answer the student could read aloud — make it fit this question, never a fixed template like Yes I do",' +
+    '"fix":"only if the student made a real mistake: the corrected English + up to 10 Chinese characters; else empty",' +
+    '"demo":"one short corrected sentence when fix is not empty; else empty",' +
+    '"meta":true if this turn answered the student\'s own request, false otherwise}'
   ].filter(Boolean).join("\n");
 }
 function wrapPrompt(){
   return [
-    "You are an English speaking coach for a Chinese beginner (A1). The learner just practiced the word \"" + word + "\".",
+    "You are an English speaking coach for a Chinese student aged 9-15 (A1-A2). The learner just practiced the word \"" + word + "\".",
     "Transcript:",
     turns.filter(t => t.role !== "sys").map(t => (t.role === "me" ? "Learner: " : "Coach: ") + t.text).join("\n"),
     "Reply in simple Chinese, short and kind. No grammar terms.",
-    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句夸奖>\",\"fix\":\"<一句话说清怎么说更自然>\",\"demo\":\"<一句 6 词以内的简单示范句>\"}"
+    "Output STRICT JSON only: {\"score\":<0-100 integer>,\"good\":\"<一句夸奖>\",\"fix\":\"<一句话说清怎么说更自然>\",\"demo\":\"<一句 5-7 词的简单示范句>\"}"
   ].filter(Boolean).join("\n");
 }
 
@@ -537,7 +535,7 @@ async function llmOnce(messages, temp){
         model: cfg.model,
         messages: messages,
         temperature: (typeof temp === "number" ? temp : 0.4),   /* 默认低一点更听话；重试时调高换个说法 */
-        max_tokens: 400,
+        max_tokens: 500,
         response_format: { type: "json_object" }
       })
     });
@@ -565,10 +563,10 @@ function parseJson(txt){
 let mockStep = 0;
 function mockReply(){
   const lines = [
-    { reply: 'Nice! Do you know the word "' + word + '"?', tip: "可以说 Yes / No" },
-    { reply: "Good. Is it big or small?", tip: "说 Big 就行" },
-    { reply: "OK! Do you like it?", tip: "可以说 Yes, I do." },
-    { reply: "Last one: do you use it every day?", tip: "可以说 Yes, every day." }
+    { say: "A bridge goes over the river.", ask: "Is there a bridge near you?", hint_en: "Yes, there is one.", meta: false },
+    { say: "People walk on the bridge.",  ask: "Do you walk on it?",         hint_en: "Sometimes I do.",  meta: false },
+    { say: "A bridge is very useful.",    ask: "Why is it useful?",          hint_en: "It helps us cross.", meta: false },
+    { say: "Nice talking with you.",      ask: "",                           hint_en: "", meta: false }
   ];
   const one = lines[Math.min(mockStep, lines.length - 1)];
   mockStep++;
@@ -586,7 +584,8 @@ function mockWrap(){
 /* ============================================================
    对话流程
    ============================================================ */
-function addBub(role, text, tip){
+/* AI 的一句话气泡；fixTxt 非空时下面挂一条浅色纠错行 */
+function addBub(role, text, fixTxt){
   const d = document.createElement("div");
   d.className = "bub " + (role === "me" ? "me" : role === "sys" ? "sys" : "ai");
   d.textContent = text;
@@ -600,15 +599,36 @@ function addBub(role, text, tip){
     sp.onclick = ev => { ev.stopPropagation(); speak(text); };
     d.appendChild(sp);
   }
-  if(tip){
+  if(fixTxt){
     const t = document.createElement("div");
     t.className = "tip";
-    t.textContent = "💡 " + tip;
+    t.style.opacity = "0.85";
+    t.textContent = "✏️ " + fixTxt;
     d.appendChild(t);
   }
   $("log").appendChild(d);
   scrollLogToEnd();
   return d;
+}
+/* ---- 10 秒没开口，就把「可以这样说」贴出来（文字，不朗读） ---- */
+let hintTimer = null;
+function clearHint(){
+  clearTimeout(hintTimer); hintTimer = null;
+  document.querySelectorAll(".hintline").forEach(el => el.remove());
+}
+function armHint(bub, hintEn){
+  clearHint();
+  if(!hintEn) return;
+  hintTimer = setTimeout(() => {
+    if(running || !bub) return;
+    const line = document.createElement("div");
+    line.className = "hintline";
+    line.style.cssText = "margin-top:6px;padding:6px 10px;border-radius:8px;background:#1d2b3a;" +
+      "border:1px dashed #3c5268;color:#9fd0ff;font-size:13px;line-height:1.5";
+    line.innerHTML = "💡 可以这样说（照着读就行）：<b>" + hintEn.replace(/[<>&]/g, "") + "</b>";
+    bub.appendChild(line);
+    scrollLogToEnd();
+  }, 10000);
 }
 /* 滚动：只滚对话框自己，别去动整页（整页滚会把顶部词卡甩出去，看着就"不同步"） */
 function scrollLogToEnd(){
@@ -626,62 +646,68 @@ function history(){
   });
   return msgs;
 }
-/* 小模型爱把问句塞进 tip 里：reply 没问号、tip 却是英文时，把 tip 挪回 reply */
-function fixTip(res){
-  const rep = String(res.reply || "").trim();
-  const tip = String(res.tip || "").trim();
-  const tipIsEnglish = /[A-Za-z]/.test(tip) && !/[\u4e00-\u9fa5]/.test(tip);
-  if(rep && !rep.includes("?") && tip && (tipIsEnglish || tip.includes("?"))){
-    res.reply = (rep + " " + tip).trim();
-    res.tip = "";
-  }
-  return res;
+/* 这轮 AI 要说的话 = say + ask（没有 ask 就只说 say） */
+function joinReply(res){
+  const say = String(res.say || res.reply || "").trim();
+  const ask = String(res.ask || "").trim();
+  return (say + (ask ? " " + ask : "")).trim();
 }
-/* 判断"问句是不是把上一句原样复述了一遍"：句子和问句的内容词重合度过高就算复述 */
+function words(s){
+  return String(s || "").replace(/[^A-Za-z' ]/g, " ").split(/\s+/).filter(Boolean);
+}
+/* 例句（say 的第一句）词数：5-7 最好，超过 8 就重来 */
+function sentWords(res){
+  return words(String(res.say || "").split(/[.?!]/)[0]).length;
+}
+/* 问句是不是把 say 原样复述了一遍 */
 const STOPW = "a an the is are am do does did you your i we he she it they there this that of to in on at for and or yes no not my me us them what who when where why how many much can could will would".split(" ");
 function contentWords(s){
   return String(s || "").toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/)
     .filter(w => w && w.length > 1 && !STOPW.includes(w));
 }
-function tautology(reply){
-  const parts = String(reply || "").split("?");
-  if(parts.length < 2) return false;
-  const q = parts[parts.length - 2].split(/[.!]/).pop() || "";   /* 最后一句问句 */
-  const statement = parts.slice(0, -1).join(" ");
-  const cw = new Set(contentWords(statement));
-  const qw = contentWords(q);
-  if(!cw.size || qw.length < 2) return false;
-  const hit = qw.filter(w => cw.has(w)).length;
-  return hit / qw.length >= 0.6;                                  /* 问句大部分词都来自自己的句子 */
+function tautology(say, ask){
+  const qw = contentWords(ask);
+  if(!qw.length) return false;
+  const cw = new Set(contentWords(say));
+  if(!cw.size) return false;
+  return qw.filter(w => cw.has(w)).length / qw.length >= 0.7;   /* 问句几乎所有词都来自自己的例句 */
 }
-/* 小模型爱原地重复：复述上一句、拿自己的句子当问句、或干脆不说话 → 追一句"换个角度"再要一次（最多两次） */
+function normText(s){
+  return String(s || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+}
+/* 自检：空回复、串中文、例句超词数、复述上一句、拿例句当问句 → 追一句明确要求再要一次 */
 async function askAI(stage){
-  let res = fixTip(await llm(stage));
-  const norm = s => String(s || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-  const stat = s => norm(String(s || "").split(/[.?!]/)[0]);   /* 第一句（陈述部分） */
-  const prevList = turns.filter(t => t.role === "ai").map(t => norm(t.text)).slice(-3);
-  const prevStat = turns.filter(t => t.role === "ai").map(t => stat(t.text)).slice(-3);
-  const want = Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)];
+  let res = await llm(stage);
+  const prevReply = turns.filter(t => t.role === "ai").map(t => normText(t.text)).slice(-4);
+  const prevSent  = turns.filter(t => t.role === "ai").map(t => normText(String(t.text || "").split(/[.?!]/)[0])).slice(-4);
+  const isMeta = (r => r.meta === true || String(r.meta) === "true")(res);
   for(let k = 0; k < 3; k++){
-    const cur = norm(res.reply);
-    const bad = !cur || /[\u4e00-\u9fa5]/.test(res.reply) || prevList.includes(cur) || prevStat.includes(stat(res.reply)) || tautology(res.reply);
-    if(!bad) break;
+    const reply = joinReply(res);
+    const sent  = String(res.say || "").replace(/[.?!][\s\S]*$/, "").trim();
+    const cn    = /[\u4e00-\u9fa5]/.test(reply) && !isMeta;
+    const long  = sentWords(res) > 8;
+    const dup   = !reply || prevReply.includes(normText(reply));
+    const dupS  = !!sent && prevSent.includes(normText(sent));
+    const taut  = tautology(res.say || "", res.ask || "");
+    if(!(cn || long || dup || dupS || taut)) break;
+    const why = [];
+    if(dup) why.push("your reply was empty or repeated one you already said");
+    if(dupS) why.push("your example sentence repeated one you already said");
+    if(long) why.push("your example sentence was longer than 7 words, make it 5 to 7 words");
+    if(taut) why.push("your question just repeated your own sentence");
+    if(cn) why.push("reply in English only, Chinese is allowed only in \"fix\"");
     const msgs = stage.slice();
-    const forbid = k === 0 ? "" : " Do NOT start with a question word you already used (" + (prevList.slice(-1)[0] || "") + ").";
-    const lang = /[\u4e00-\u9fa5]/.test(res.reply) ? " Your last reply was in Chinese — reply must be PURE ENGLISH (no Chinese characters in \"reply\"). The Chinese only goes into \"tip\"." : "";
-    msgs.push({ role:"user", content:"(Your reply was empty, repeated, or repeated your own sentence — not allowed. Say ONE new short true sentence about \"" + word +
-      "\", then ask ONE question about " + want + ". The question must NOT repeat the words of your sentence. English only." + forbid + lang + ")" });
-    try{ res = fixTip(await llm(msgs, 0.85)); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
+    msgs.push({ role:"user", content:"(Fix this and only this: " + why.join("; ") +
+      ". Say ONE new true everyday sentence of 5-7 words about \"" + word + "\", then one short question about " +
+      Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ". Output JSON only.)" });
+    try{ res = await llm(msgs, 0.85); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
   }
-  if(!norm(res.reply)) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
-  /* 还复述同一句陈述：把重复的开头那句去掉，只留问句 */
-  if(prevStat.includes(stat(res.reply))){
-    const seg = String(res.reply).split("?");
-    let head = seg.slice(0, -1).join("?");
-    const first = head.split(/[.?!]/)[0];
-    head = head.slice(first.length).replace(/^[.?!\s]+/, "").trim();
-    res.reply = head ? (head.endsWith("?") ? head : head + "?") : ((seg[seg.length - 2] || "").trim() + "?");
-  }
+  res.reply  = joinReply(res);
+  if(!res.reply) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
+  res.meta   = (res.meta === true || String(res.meta) === "true");
+  res.hintEn = String(res.hint_en || "").trim();
+  res.fixTxt = String(res.fix || "").trim();
+  res.demoTxt = String(res.demo || "").trim();
   return res;
 }
 async function start(){
@@ -699,12 +725,13 @@ async function start(){
   running = true;
   try{
     const first = await askAI([{ role:"system", content: systemPrompt() },
-                               { role:"user", content: "(The learner just started. Greet briefly and ask your first question about \"" + word + "\".)" }]);
+                               { role:"user", content: "(The student just opened this page. Say hi in one short line, then ask your first easy question about \"" + word + "\".)" }]);
     const txt = first.reply || "";
     turns.push({ role:"ai", text: txt });
-    addBub("ai", txt, first.tip);
+    const bub = addBub("ai", txt, first.fixTxt);
     speak(txt);
     $("stateInfo").textContent = "轮到你说了";
+    armHint(bub, first.hintEn);
   }catch(e){
     addBub("sys", "⚠️ " + e.message);
     $("stateInfo").textContent = "出错了";
@@ -726,6 +753,7 @@ async function send(){
     return;
   }
   if(!turns.length){ toast("先点「开始对话」"); return; }
+  clearHint();
   $("inSay").value = "";
   turns.push({ role:"me", text: txt });
   addBub("me", txt);
@@ -734,16 +762,20 @@ async function send(){
   running = true;
   $("stateInfo").textContent = "AI 在想…";
   try{
-    if(studentTurns >= turnLimit()){
-      await wrap();
-      return;
-    }
     const res = await askAI(history());
     const rep = res.reply || "";
+    /* 学生是在提问/让纠错（meta）：这一轮不算练口语的轮数，也不催他再答 */
+    if(res.meta) studentTurns = Math.max(0, studentTurns - 1);
     turns.push({ role:"ai", text: rep });
-    addBub("ai", rep, res.tip);
+    const fixLine = res.fixTxt + (res.demoTxt ? "　示范：" + res.demoTxt : "");
+    const bub = addBub("ai", rep, fixLine.trim());
     speak(rep);
-    $("stateInfo").textContent = "轮到你说了";
+    paintRound();
+    $("stateInfo").textContent = res.meta ? "你说完了，继续练" : "轮到你说了";
+    if(!res.meta) armHint(bub, res.hintEn);
+    if(!res.meta && studentTurns >= turnLimit()){
+      setTimeout(() => { if(!running) wrap(); }, 800);   /* 先答完最后一句，再给点评 */
+    }
   }catch(e){
     addBub("sys", "⚠️ " + e.message);
     $("stateInfo").textContent = "出错了";
@@ -855,6 +887,7 @@ $("btnVoiceTest").onclick = () => {
   setTimeout(() => { if(!$("voiceMsg").textContent || $("voiceMsg").textContent === "正在试…") setVoiceMsg("没听到声音？看下面提示或换浏览器"); }, 4000);
 };
 $("inSay").addEventListener("keydown", ev => { if(ev.key === "Enter") send(); });
+$("inSay").addEventListener("input", () => { if(($("inSay").value || "").trim()) clearHint(); });
 ["inWord","inMean","inEx"].forEach(id => $(id).addEventListener("input", refreshCtxHint));
 
 loadCfg(); loadEdge(); initASR(); paintRound(); refreshCtxHint();
