@@ -486,8 +486,8 @@ function systemPrompt(){
     '{"say":"your natural English reply, may contain the 5-7 word example sentence",' +
     '"ask":"one short English question; empty string if no new question fits",' +
     '"hint_en":"a natural 2-5 word answer the student could read aloud — make it fit this question, never a fixed template like Yes I do",' +
-    '"fix":"only if the student made a real mistake: the corrected English + up to 10 Chinese characters; else empty",' +
-    '"demo":"one short corrected sentence when fix is not empty; else empty",' +
+    '"fix":"only if the student made a real mistake: the corrected sentence in plain English, plus a few Chinese characters in brackets, e.g. I have two bags.（用 have）; else empty",' +
+    '"demo":"empty when fix already gives the sentence; only for a different short example; else empty",' +
     '"meta":true if this turn answered the student\'s own request, false otherwise}'
   ].filter(Boolean).join("\n");
 }
@@ -625,7 +625,11 @@ function armHint(bub, hintEn){
     line.className = "hintline";
     line.style.cssText = "margin-top:6px;padding:6px 10px;border-radius:8px;background:#1d2b3a;" +
       "border:1px dashed #3c5268;color:#9fd0ff;font-size:13px;line-height:1.5";
-    line.innerHTML = "💡 可以这样说（照着读就行）：<b>" + hintEn.replace(/[<>&]/g, "") + "</b>";
+    /* 照着读的东西要有头有尾：首字母大写、结尾给个标点 */
+    let hs = String(hintEn).trim().replace(/\s+/g, " ");
+    hs = hs.charAt(0).toUpperCase() + hs.slice(1);
+    if(!/[.!?]$/.test(hs)) hs += ".";
+    line.innerHTML = "💡 可以这样说（照着读就行）：<b>" + hs.replace(/[<>&]/g, "") + "</b>";
     bub.appendChild(line);
     scrollLogToEnd();
   }, 10000);
@@ -675,16 +679,25 @@ function tautology(say, ask){
 function normText(s){
   return String(s || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
 }
+/* 去掉中文字符：正常练口语的轮次只留英文，中文只在「纠错/提问」时保留 */
+function stripCn(s){
+  return String(s || "").replace(/[\u4e00-\u9fa5]+/g, " ").replace(/\s*([,.?!])\s*(?=[,.?!]|$)/g, "$1")
+    .replace(/\s{2,}/g, " ").trim();
+}
+/* 学生这句话是不是在「问 AI 别的事」：本地判定，比模型自报 meta 稳得多 */
+const META_RE = /[\u4e00-\u9fa5]|translate|meaning|what does|correct (me|my)|say (it|that) again|repeat (that|it)|again please|in chinese/i;
+function isMetaAsk(txt){ return META_RE.test(String(txt || "")); }
 /* 自检：空回复、串中文、例句超词数、复述上一句、拿例句当问句 → 追一句明确要求再要一次 */
-async function askAI(stage){
+async function askAI(stage, metaAsk){
   let res = await llm(stage);
   const prevReply = turns.filter(t => t.role === "ai").map(t => normText(t.text)).slice(-4);
   const prevSent  = turns.filter(t => t.role === "ai").map(t => normText(String(t.text || "").split(/[.?!]/)[0])).slice(-4);
+  const allowCn = !!metaAsk;   /* 学生自己提了翻译/纠错类问题，才允许中文 */
   const isMeta = (r => r.meta === true || String(r.meta) === "true")(res);
   for(let k = 0; k < 3; k++){
     const reply = joinReply(res);
     const sent  = String(res.say || "").replace(/[.?!][\s\S]*$/, "").trim();
-    const cn    = /[\u4e00-\u9fa5]/.test(reply) && !isMeta;
+    const cn    = /[\u4e00-\u9fa5]/.test(reply) && !allowCn;
     const long  = sentWords(res) > 8;
     const dup   = !reply || prevReply.includes(normText(reply));
     const dupS  = !!sent && prevSent.includes(normText(sent));
@@ -702,6 +715,8 @@ async function askAI(stage){
       Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)] + ". Output JSON only.)" });
     try{ res = await llm(msgs, 0.85); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
   }
+  /* 还不听话就把中文硬删掉（纠错字段里的中文用来解释，保留） */
+  if(!allowCn){ res.say = stripCn(res.say); res.ask = stripCn(res.ask); }
   res.reply  = joinReply(res);
   if(!res.reply) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
   res.meta   = (res.meta === true || String(res.meta) === "true");
@@ -725,7 +740,7 @@ async function start(){
   running = true;
   try{
     const first = await askAI([{ role:"system", content: systemPrompt() },
-                               { role:"user", content: "(The student just opened this page. Say hi in one short line, then ask your first easy question about \"" + word + "\".)" }]);
+                               { role:"user", content: "(The student just opened this page. Say hi in one short line, say ONE 5-7 word example sentence about \"" + word + "\", then ask your first easy question about \"" + word + "\".)" }], false);
     const txt = first.reply || "";
     turns.push({ role:"ai", text: txt });
     const bub = addBub("ai", txt, first.fixTxt);
@@ -759,21 +774,24 @@ async function send(){
   addBub("me", txt);
   studentTurns++;
   paintRound();
+  const metaAsk = isMetaAsk(txt);
   running = true;
   $("stateInfo").textContent = "AI 在想…";
   try{
-    const res = await askAI(history());
+    const res = await askAI(history(), metaAsk);
     const rep = res.reply || "";
+    const meta = metaAsk;   /* 以学生这句话本身为准，别让模型自报的 meta 把轮数吃掉 */
     /* 学生是在提问/让纠错（meta）：这一轮不算练口语的轮数，也不催他再答 */
-    if(res.meta) studentTurns = Math.max(0, studentTurns - 1);
+    if(meta) studentTurns = Math.max(0, studentTurns - 1);
     turns.push({ role:"ai", text: rep });
-    const fixLine = res.fixTxt + (res.demoTxt ? "　示范：" + res.demoTxt : "");
+    let fixLine = res.fixTxt;
+    if(res.demoTxt && normText(res.demoTxt) !== normText(res.fixTxt)) fixLine += "　示范：" + res.demoTxt;
     const bub = addBub("ai", rep, fixLine.trim());
     speak(rep);
     paintRound();
-    $("stateInfo").textContent = res.meta ? "你说完了，继续练" : "轮到你说了";
-    if(!res.meta) armHint(bub, res.hintEn);
-    if(!res.meta && studentTurns >= turnLimit()){
+    $("stateInfo").textContent = meta ? "你说完了，继续练" : "轮到你说了";
+    if(!meta) armHint(bub, res.hintEn);
+    if(!meta && studentTurns >= turnLimit()){
       setTimeout(() => { if(!running) wrap(); }, 800);   /* 先答完最后一句，再给点评 */
     }
   }catch(e){
