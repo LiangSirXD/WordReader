@@ -47,7 +47,7 @@
     align-items:center;justify-content:center;padding:0;flex:0 0 auto}
   .mic.live{background:#e5484d;color:#fff;animation:pulse 1.1s infinite}
   @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.6)}50%{box-shadow:0 0 0 9px rgba(229,72,77,0)}}
-  #log{display:flex;flex-direction:column;gap:10px;min-height:120px}
+  #log{display:flex;flex-direction:column;gap:10px;min-height:120px;max-height:min(54vh,430px);overflow-y:auto;padding-right:4px;scroll-behavior:smooth}
   .bub{max-width:86%;padding:9px 12px;border-radius:12px;font-size:14.5px;line-height:1.6;
     white-space:pre-wrap;word-break:break-word}
   .ai{background:var(--panel2);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:4px}
@@ -155,7 +155,7 @@
       <span class="sm" id="stateInfo">未开始</span>
     </div>
     <div id="log">
-      <div class="sys">点下面「开始对话」，AI 外教会围绕这个词跟你聊 4 轮；说完点麦克风，识别不出就打字。</div>
+      <div class="sys">点下面「开始对话」，AI 会围绕这个词跟你聊几轮（轮数老师可调）；说完停一下会自动发，识别不出就打字。</div>
     </div>
   </div>
 
@@ -179,7 +179,13 @@
    ============================================================ */
 const CFG_KEY = "wr_ai_test_cfg";
 const TTS_KEY = "wr_edge_tts";          /* 主程序存 Edge TTS 配置用的键，同源可直接读 */
-const MAX_TURNS = 4;                    /* 学生说几句后自动收尾，太多了学生烦、也费钱 */
+/* 轮次数：老师/管理员在设置页里可调（ai_turns），默认 4 轮，范围 2–8 */
+function turnLimit(){
+  let n = 4;
+  try{ n = parseInt(localStorage.getItem("ai_turns") || "4", 10); }catch(e){}
+  if(!(n >= 2 && n <= 8)) n = 4;
+  return n;
+}
 
 /* 正式路子：走自己 VPS 的 /ai/v1 转发，Key 留在服务器上，前端只带一个口令 */
 const VPS_BASE  = "https://177.4.37.251.nip.io/ai/v1";
@@ -365,6 +371,9 @@ function playBlob(blob){
    语音识别：浏览器自带（免费、不用 key）。国内 Chrome 常常拿不到结果，
    所以识别失败、超时、不支持时都要能把学生赶到"打字"这条路上。
    ============================================================ */
+let asrBuf = "";        /* 已经确定的识别结果（会在多次识别之间累积，不会被截断） */
+let asrTimer = null;    /* 停顿一会儿才发，别刚说半句就被截走 */
+
 function initASR(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const b = $("badgeASR");
@@ -377,36 +386,61 @@ function initASR(){
   recog.lang = "en-US";
   recog.interimResults = true;
   recog.maxAlternatives = 1;
-  recog.continuous = false;
+  recog.continuous = true;      /* 关键：不说完一句就断，让一句话能连起来 */
 
   recog.onresult = ev => {
-    let txt = "";
-    for(let i = ev.resultIndex; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
-    $("inSay").value = txt.trim();
+    let finalTxt = "", interim = "";
+    for(let i = ev.resultIndex; i < ev.results.length; i++){
+      const r = ev.results[i];
+      if(r.isFinal) finalTxt += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    if(finalTxt) asrBuf = (asrBuf + " " + finalTxt).trim();
+    $("inSay").value = (asrBuf + " " + interim).trim();
+    /* 每次有结果就把"自动发送"往后推：学生还在说，就别抢着发 */
+    clearTimeout(asrTimer);
+    if(($("inSay").value || "").trim()){
+      asrTimer = setTimeout(() => {
+        if(!recogOn) return;                   /* 手动停了就交给学生自己发 */
+        const t = ($("inSay").value || "").trim();
+        if(t) send();
+      }, 1800);
+    }
   };
   recog.onerror = ev => {
+    if(ev.error === "no-speech") return;       /* 正常现象：没说话，别打断 */
     stopMicUI();
     if(ev.error === "not-allowed" || ev.error === "service-not-allowed"){
       toast("麦克风被拒绝，或浏览器不给用语音服务——请打字回答");
-    }else if(ev.error === "no-speech"){
-      toast("没听到声音，再说一次或打字");
     }else{
       toast("识别失败（" + ev.error + "），请打字回答");
     }
   };
   recog.onend = () => {
+    /* continuous 下也会被系统断掉，只要还想听就自动续上，已经识别的字不丢 */
+    if(recogOn){
+      try{ recog.start(); return; }catch(e){}
+    }
     stopMicUI();
-    /* 识别到的内容自动发出去，学生不用再点一次发送 */
-    if($("inSay").value.trim()) send();
   };
 }
-function stopMicUI(){ recogOn = false; $("btnMic").classList.remove("live"); }
+function stopMicUI(){
+  recogOn = false; asrBuf = ""; clearTimeout(asrTimer);
+  $("btnMic").classList.remove("live");
+}
 function toggleMic(){
   if(!recog){ toast("这个浏览器不支持语音识别，请打字"); return; }
-  if(recogOn){ try{ recog.stop(); }catch(e){} stopMicUI(); return; }
+  if(recogOn){
+    /* 手动停＝我说完了：把识别到的内容发出去 */
+    try{ recog.stop(); }catch(e){}
+    stopMicUI();
+    if(($("inSay").value || "").trim()) send();
+    return;
+  }
   try{
-    $("inSay").value = "";
+    $("inSay").value = ""; asrBuf = "";
     recog.start(); recogOn = true; $("btnMic").classList.add("live");
+    toast("我在听，说完停一下就会自动发");
   }catch(e){ toast("启动麦克风失败：" + e.message); }
 }
 
@@ -436,6 +470,7 @@ function systemPrompt(){
     "5) Also give one Chinese hint, max 10 characters, e.g. \"可以说 Yes, I do.\"",
     "6) If the word is abstract or hard (e.g. automation, islam, economy), do NOT ask \"what do you think about it\". Give one very simple true sentence about it, then ask a yes/no or choice question about daily life.",
     "7) Never talk about religion, politics, war or anything sensitive. Keep it neutral and everyday.",
+    "8) If the learner says something off-topic and it is a simple question, answer it in ONE very short sentence first, then gently come back to the word with one easy question.",
     "Example of the style (word = automation): {\"reply\":\"Robots do work for us. Do you see robots?\",\"tip\":\"可以说 Yes, I do.\"}",
     "Another example (word = islam): {\"reply\":\"It is a religion. Do you have friends from it?\",\"tip\":\"可以说 No, I don't.\"}",
     extra ? "EXTRA RULES FROM THE TEACHER (highest priority, follow them exactly):\n" + extra : "",
@@ -458,12 +493,25 @@ function wrapPrompt(){
 async function llm(messages){
   if(cfg.preset === "mock") return mockReply(messages);
   if(!cfg.base || !cfg.model) throw new Error("还没填接口地址和模型");
+  /* 偶尔碰上模型排队，504/超时 自动重试一次，别让学生看到红字 */
+  try{
+    return await llmOnce(messages);
+  }catch(e){
+    const m = String(e.message || "");
+    if(/50[0-9]|超时|timeout|abort/i.test(m)){
+      await new Promise(r => setTimeout(r, 800));
+      return await llmOnce(messages);
+    }
+    throw e;
+  }
+}
+async function llmOnce(messages){
   const head = { "Content-Type":"application/json" };
   /* 两种都带：直连各家时用 Authorization，走自己 VPS 转发时服务端认 x-ai-key */
   if(cfg.key){ head.Authorization = "Bearer " + cfg.key; head["x-ai-key"] = cfg.key; }
   let r;
   const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const tm = setTimeout(() => { if(ctl) ctl.abort(); }, 45000);
+  const tm = setTimeout(() => { if(ctl) ctl.abort(); }, 60000);
   try{
     r = await fetch(cfg.base + "/chat/completions", {
       method: "POST",
@@ -479,8 +527,8 @@ async function llm(messages){
     });
   }catch(e){
     clearTimeout(tm);
-    if(e && e.name === "AbortError") throw new Error("等了 45 秒还没回，可能是网络慢或模型排队，再试一次");
-    throw new Error("连不上接口（多半是跨域 CORS 或网络不通）。正式用请把请求放到 VPS 上转发：" + e.message);
+    if(e && e.name === "AbortError") throw new Error("超时：等了 60 秒还没回，可能是模型排队");
+    throw new Error("连不上接口（多半是网络不通或跨域）：" + e.message);
   }
   clearTimeout(tm);
   if(!r.ok){
@@ -543,9 +591,17 @@ function addBub(role, text, tip){
     d.appendChild(t);
   }
   $("log").appendChild(d);
-  $("log").scrollTop = 1e9;
-  d.scrollIntoView({ block:"end", behavior:"smooth" });
+  scrollLogToEnd();
   return d;
+}
+/* 滚动：只滚对话框自己，别去动整页（整页滚会把顶部词卡甩出去，看着就"不同步"） */
+function scrollLogToEnd(){
+  const box = $("log");
+  if(!box) return;
+  const go = () => { box.scrollTop = box.scrollHeight; };
+  go();
+  requestAnimationFrame(go);
+  setTimeout(go, 120);
 }
 function history(){
   const msgs = [{ role:"system", content: systemPrompt() }];
@@ -604,7 +660,7 @@ async function send(){
   running = true;
   $("stateInfo").textContent = "AI 在想…";
   try{
-    if(studentTurns >= MAX_TURNS){
+    if(studentTurns >= turnLimit()){
       await wrap();
       return;
     }
@@ -641,6 +697,7 @@ async function wrap(){
       '🗣 示范：' + (res.demo || "—");
     $("log").appendChild(box);
     box.scrollIntoView({ block:"end", behavior:"smooth" });
+    scrollLogToEnd();
     if(res.demo) speak(res.demo);
     $("stateInfo").textContent = "本轮结束";
     $("btnWrap").disabled = true;
@@ -653,7 +710,7 @@ async function wrap(){
   }
 }
 function paintRound(){
-  $("roundInfo").textContent = "第 " + Math.min(studentTurns, MAX_TURNS) + " / " + MAX_TURNS + " 轮";
+  var lim = turnLimit(); $("roundInfo").textContent = "第 " + Math.min(studentTurns, lim) + " / " + lim + " 轮";
 }
 /* AI 说完后，把学生抢先前敲的那句补发出去 */
 function flushQueue(){
