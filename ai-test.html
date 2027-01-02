@@ -469,7 +469,7 @@ function systemPrompt(){
   return [
     "You are a warm, natural English speaking partner for a Chinese beginner (A1, weak).",
     "Today's word: \"" + word + "\"" + (mean ? " (Chinese: " + mean + ")" : "") + ".",
-    exList.length ? "A sentence the learner has seen: " + exList[0] : "",
+    exList.length ? "The learner has seen this sentence: " + exList[0] + " — do NOT copy it; say your own new sentence." : "",
     "STYLE:",
     "1) First write ONE natural, true sentence that actually fits this word and an everyday situation. It must make real sense — never a random fact.",
     "2) Then ask ONE question about this word that a real person would ask. It must fit THIS word (about a guard: \"Is there a guard near your home?\"; about supplies: \"Do you have water at home?\").",
@@ -506,22 +506,22 @@ function wrapPrompt(){
 /* ============================================================
    调模型：一套 fetch 走所有 OpenAI 兼容家
    ============================================================ */
-async function llm(messages){
+async function llm(messages, temp){
   if(cfg.preset === "mock") return mockReply(messages);
   if(!cfg.base || !cfg.model) throw new Error("还没填接口地址和模型");
   /* 偶尔碰上模型排队，504/超时 自动重试一次，别让学生看到红字 */
   try{
-    return await llmOnce(messages);
+    return await llmOnce(messages, temp);
   }catch(e){
     const m = String(e.message || "");
     if(/50[0-9]|超时|timeout|abort/i.test(m)){
       await new Promise(r => setTimeout(r, 800));
-      return await llmOnce(messages);
+      return await llmOnce(messages, temp);
     }
     throw e;
   }
 }
-async function llmOnce(messages){
+async function llmOnce(messages, temp){
   const head = { "Content-Type":"application/json" };
   /* 两种都带：直连各家时用 Authorization，走自己 VPS 转发时服务端认 x-ai-key */
   if(cfg.key){ head.Authorization = "Bearer " + cfg.key; head["x-ai-key"] = cfg.key; }
@@ -536,7 +536,7 @@ async function llmOnce(messages){
       body: JSON.stringify({
         model: cfg.model,
         messages: messages,
-        temperature: 0.4,   /* 低一点更听话：短句、简单问句不容易跑偏 */
+        temperature: (typeof temp === "number" ? temp : 0.4),   /* 默认低一点更听话；重试时调高换个说法 */
         max_tokens: 400,
         response_format: { type: "json_object" }
       })
@@ -658,20 +658,30 @@ function tautology(reply){
 async function askAI(stage){
   let res = fixTip(await llm(stage));
   const norm = s => String(s || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-  const stat = s => norm(String(s || "").split("?").slice(0, -1).join(" "));   /* 去掉问句后的陈述部分 */
+  const stat = s => norm(String(s || "").split(/[.?!]/)[0]);   /* 第一句（陈述部分） */
   const prevList = turns.filter(t => t.role === "ai").map(t => norm(t.text)).slice(-3);
   const prevStat = turns.filter(t => t.role === "ai").map(t => stat(t.text)).slice(-3);
   const want = Q_TYPES[Math.min(studentTurns, Q_TYPES.length - 1)];
-  for(let k = 0; k < 2; k++){
+  for(let k = 0; k < 3; k++){
     const cur = norm(res.reply);
-    const bad = !cur || prevList.includes(cur) || prevStat.includes(stat(res.reply)) || tautology(res.reply);
+    const bad = !cur || /[\u4e00-\u9fa5]/.test(res.reply) || prevList.includes(cur) || prevStat.includes(stat(res.reply)) || tautology(res.reply);
     if(!bad) break;
     const msgs = stage.slice();
+    const forbid = k === 0 ? "" : " Do NOT start with a question word you already used (" + (prevList.slice(-1)[0] || "") + ").";
+    const lang = /[\u4e00-\u9fa5]/.test(res.reply) ? " Your last reply was in Chinese — reply must be PURE ENGLISH (no Chinese characters in \"reply\"). The Chinese only goes into \"tip\"." : "";
     msgs.push({ role:"user", content:"(Your reply was empty, repeated, or repeated your own sentence — not allowed. Say ONE new short true sentence about \"" + word +
-      "\", then ask ONE question about " + want + ". The question must NOT repeat the words of your sentence. English only.)" });
-    try{ res = fixTip(await llm(msgs)); }catch(e){ break; }
+      "\", then ask ONE question about " + want + ". The question must NOT repeat the words of your sentence. English only." + forbid + lang + ")" });
+    try{ res = fixTip(await llm(msgs, 0.85)); }catch(e){ break; }   /* 温度调高：同样的上下文也换出一种说法 */
   }
   if(!norm(res.reply)) throw new Error("AI 没给出内容，再点一次「开始对话」或重说一句");
+  /* 还复述同一句陈述：把重复的开头那句去掉，只留问句 */
+  if(prevStat.includes(stat(res.reply))){
+    const seg = String(res.reply).split("?");
+    let head = seg.slice(0, -1).join("?");
+    const first = head.split(/[.?!]/)[0];
+    head = head.slice(first.length).replace(/^[.?!\s]+/, "").trim();
+    res.reply = head ? (head.endsWith("?") ? head : head + "?") : ((seg[seg.length - 2] || "").trim() + "?");
+  }
   return res;
 }
 async function start(){
